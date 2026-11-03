@@ -1,0 +1,11 @@
+hub/dist-newstyle
+.git
+.ghc.environment.*
+__pycache__
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+tokens.json
+config/tokens.json
+.env

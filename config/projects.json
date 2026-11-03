@@ -1,0 +1,95 @@
+{
+  "_comment": "Project registry. 'paths' attribute AI sessions by working directory (longest prefix wins, any machine) and tell each machine's collector which git repos to report. 'summary', 'started' and 'updates' feed the Projects views; dates and commits are merged in from git and AI history. 'color' picks the accent (1-8 = --series-N, 0 = neutral grey). 'quick_links' are the Overview shortcuts; give 'host' and 'container' to show that container's status. This file matches the demo seeder (demo/seed.py): replace it with your own projects.",
+  "home": "/home/user",
+  "quick_links": [
+    {"label": "Open WebUI", "url": "http://localhost:3000", "host": "workstation", "container": "open-webui"},
+    {"label": "Gitea", "url": "https://git.example.com", "host": "server", "container": "gitea"},
+    {"label": "Grafana", "url": "https://grafana.example.com", "host": "server", "container": "grafana"},
+    {"label": "Uptime Kuma", "url": "https://status.example.com", "host": "server", "container": "uptime-kuma"},
+    {"label": "n8n", "url": "https://n8n.example.com", "host": "server", "container": "n8n"},
+    {"label": "Ollama", "url": "http://localhost:11434"}
+  ],
+  "projects": [
+    {
+      "slug": "dev-hub",
+      "name": "Dev Hub",
+      "description": "This dashboard: AI usage, projects and machines in one place.",
+      "paths": ["/home/user/code/dev-hub"],
+      "links": [{"label": "Dashboard", "url": "http://localhost:8000"}],
+      "summary": "A Haskell (Servant + Lucid + htmx) dashboard fed by small stdlib Python collectors on each machine. Tracks Claude Code and Antigravity token usage at API-equivalent prices, git state per project, and host health.",
+      "updates": [
+        {"date": "2026-10-28", "text": "Projects page merges curated updates with every machine's git history."},
+        {"date": "2026-10-19", "text": "Usage explorer: filters, stacked per-machine chart and session drill-down."},
+        {"date": "2026-10-08", "text": "First collector posting Claude Code usage and host snapshots."}
+      ],
+      "color": 1
+    },
+    {
+      "slug": "ledger",
+      "name": "Ledger",
+      "description": "Self-hosted budgeting app with bank import and envelope budgets.",
+      "paths": ["/home/user/code/ledger"],
+      "links": [{"label": "Local app", "url": "http://localhost:5173"}, {"label": "API docs", "url": "http://localhost:8080/docs"}],
+      "summary": "SvelteKit frontend over a Go API and Postgres. Imports CSV and OFX exports, applies recurring rules, and rolls envelope budgets over at month end.",
+      "updates": [
+        {"date": "2026-10-24", "text": "OFX importer and duplicate detection across imports."},
+        {"date": "2026-09-30", "text": "Migrated to Svelte 5 and Postgres 16."},
+        {"date": "2026-08-12", "text": "Envelope budgets with month-end rollover."},
+        {"date": "2026-06-21", "text": "First usable build: accounts, transactions, categories."}
+      ],
+      "color": 2
+    },
+    {
+      "slug": "rag-notes",
+      "name": "Notes RAG",
+      "description": "Ask questions of a markdown notes folder with local models only.",
+      "paths": ["/home/user/code/rag-notes"],
+      "models": ["nomic-embed-text:latest", "llama3.1:8b"],
+      "links": [{"label": "Open WebUI", "url": "http://localhost:3000"}],
+      "summary": "Indexes a notes directory into sqlite-vec with Ollama embeddings, combines BM25 and vector search, and answers with citations through a local model. Exposed to Open WebUI as a tool.",
+      "updates": [
+        {"date": "2026-10-15", "text": "Hybrid search plus reranking: eval accuracy 71% to 86%."},
+        {"date": "2026-09-10", "text": "Answers cite the source notes they used."}
+      ],
+      "color": 3
+    },
+    {
+      "slug": "infra",
+      "name": "Infra",
+      "description": "Compose stacks, backups and monitoring for the home server.",
+      "paths": ["/home/user/code/infra", "/srv/infra"],
+      "links": [{"label": "Grafana", "url": "https://grafana.example.com"}],
+      "summary": "Docker Compose definitions for the server (Traefik, Gitea, Postgres, MinIO, Grafana/Prometheus), restic backups to a second disk, and Renovate-pinned image versions.",
+      "updates": [
+        {"date": "2026-10-02", "text": "Nightly Postgres dumps included in restic backups."},
+        {"date": "2026-07-18", "text": "Prometheus and Grafana with node exporter dashboards."}
+      ],
+      "color": 4
+    },
+    {
+      "slug": "ember",
+      "name": "Ember",
+      "description": "Terminal roguelike in Rust.",
+      "paths": ["/home/user/code/ember"],
+      "summary": "Procedurally generated caves, shadowcasting field of view, and A* monsters, rendered with ratatui. On hold after the 0.3 release.",
+      "updates": [
+        {"date": "2026-09-28", "text": "0.3 release: save games and ranged combat."},
+        {"date": "2026-08-03", "text": "Playable dungeon with inventory and items."}
+      ],
+      "color": 5
+    },
+    {
+      "slug": "minilang",
+      "name": "MiniLang",
+      "description": "A small functional language: parser, type checker and bytecode VM.",
+      "paths": ["/home/user/code/minilang"],
+      "summary": "Hindley-Milner type inference, closures, pattern matching and a mark-and-sweep collected bytecode VM. Feature complete.",
+      "updates": [
+        {"date": "2026-08-18", "text": "Garbage collector and golden codegen tests; feature complete."},
+        {"date": "2026-06-30", "text": "Bytecode VM runs the full test suite."},
+        {"date": "2026-05-12", "text": "Parser and type checker for the core language."}
+      ],
+      "color": 7
+    }
+  ]
+}

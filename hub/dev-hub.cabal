@@ -1,0 +1,21 @@
+cabal-version:      3.0
+name:               dev-hub
+version:            0.1.0
+synopsis:           Developer environment, AI usage, and host health dashboard
+build-type:         Simple
+
+common shared
+  default-language: GHC2021
+  default-extensions: OverloadedStrings, DataKinds, TypeOperators, DeriveGeneric, DeriveAnyClass, DerivingStrategies, LambdaCase, RecordWildCards
+  ghc-options:      -Wall -Wno-name-shadowing -O1
+
+executable dev-hub
+  import:           shared
+  main-is:          Main.hs
+  hs-source-dirs:   app, src
+  other-modules:    Types, Db, Pricing, Api, Pages, Registry, Config, Html
+  ghc-options:      -threaded -rtsopts "-with-rtsopts=-N2 -A16m"
+  build-depends:    base >=4.18 && <5,
+                    aeson >=2.1, bytestring, text, time, containers,
+                    servant >=0.20, servant-server >=0.20, warp, wai, wai-app-static, http-types, http-media,
+                    lucid2, sqlite-simple, tz, directory, filepath, async

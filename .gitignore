@@ -1,0 +1,17 @@
+# Haskell build artifacts
+hub/dist-newstyle/
+.ghc.environment.*
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# SQLite databases
+*.db
+*.db-wal
+*.db-shm
+
+# Sensitive local configurations
+tokens.json
+config/tokens.json
+.env
