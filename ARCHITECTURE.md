@@ -1,25 +1,27 @@
 # Dev Hub Architecture
 
-This document details the architectural design, data pipelines, and internal patterns of **Dev Hub**. It is written for human maintainers and AI coding assistants tasked with modifying, extending, or maintaining this codebase.
+This document describes the structure, data flow and internal patterns of **Dev Hub**. It is written for maintainers and AI coding assistants modifying or extending the codebase.
 
 ---
 
 ## 1. System Topology
 
 ```
-                  +--------------------------------+
-                  |       Client Machines          |
-                  |                                |
-                  |  [ Claude Code ]  [Antigravity]|
-                  |         |               |      |
-                  |         v               v      |
-                  |   ~/.claude/       ~/.gemini/  |
-                  |         \               /      |
-                  |    [ dev_hub_collect.py ]      |
-                  +---------------+----------------+
-                                  |
-                                  | HTTPS/HTTP POST (Bearer Auth)
-                                  v
+                  +-----------------------------------+
+                  |          Client Machines          |
+                  |                                   |
+                  |  [ Claude Code ]   [ Antigravity ]|
+                  |         |                 |       |
+                  |         v                 v       |
+                  |   ~/.claude/         ~/.gemini/   |
+                  |         \                 /       |
+                  |      [ dev_hub_collect.py ]       |
+                  |   + /proc, /sys, docker, Ollama,  |
+                  |     git, HTTP service checks      |
+                  +-----------------+-----------------+
+                                    |
+                                    | HTTP POST (Bearer token)
+                                    v
 +-------------------------------------------------------------------+
 |                           Dev Hub Host                            |
 |                                                                   |
@@ -34,7 +36,7 @@ This document details the architectural design, data pipelines, and internal pat
 |  [ Ingest Handlers ]                          [ Page Handlers ]   |
 |  - Authenticate Bearer                        - Aggregate data    |
 |  - Match & Price Tokens                       - Lucid HTML SSR    |
-|  - Attribute to Projects                      - htmx fragments    |
+|  - Attribute to Projects                      - htmx (Usage page) |
 |          |                                             |          |
 |          +----------------------+----------------------+          |
 |                                 |                                 |
@@ -45,59 +47,61 @@ This document details the architectural design, data pipelines, and internal pat
 +-------------------------------------------------------------------+
 ```
 
+The hub serves plain HTTP. For TLS, put it behind a reverse proxy or reach it over a private network such as a VPN.
+
 ---
 
 ## 2. Core Design Principles
 
 1. **Server-Side Rendered & Dependency-Light**:
-   - The user interface uses **Lucid** for type-safe HTML and **htmx** for partial page swaps and interactive filtering.
-   - No frontend build tooling, bundlers, or heavy client-side UI libraries.
+   - Pages are rendered with **Lucid** (type-safe HTML). **htmx** swaps the results table in place when the Usage page filters change; other pages are full page loads.
+   - No frontend build tooling, bundlers or client-side UI framework. Static assets are `app.css`, `app.js`, `htmx.min.js` and `favicon.svg`.
 2. **Read-Only Browser Surface**:
-   - All browser routes (`/`, `/usage`, `/projects`, `/hosts`, `/pricing`) are strictly read-only GET requests.
-   - Mutations are restricted to authenticated machine collectors pushing to `/api/v1/*`.
+   - All browser routes (`/`, `/usage`, `/projects`, `/hosts`, `/pricing`, `/healthz`, `/static`) are unauthenticated GET requests that never write.
+   - Writes happen only through authenticated collector posts to `/api/v1/usage` and `/api/v1/snapshot`.
 3. **Idempotent Ingestion**:
-   - Usage events are keyed by `(host, tool, id)`. Re-sending an event updates the record without creating duplicates.
-   - Host snapshots replace the previous state per host (`ON CONFLICT(host) DO UPDATE`).
-4. **Retroactive Repricing**:
-   - Raw token counts are preserved alongside calculated USD costs. Modifying `config/pricing.json` triggers a retroactive recalculation across stored events on server restart without losing historical accuracy.
+   - Usage events are keyed by `(host, tool, id)`. A re-sent event replaces the stored row (later transcript lines for the same message carry final token counts).
+   - Host snapshots replace the previous snapshot per host (`ON CONFLICT(host) DO UPDATE`).
+4. **Retroactive Repricing and Attribution**:
+   - Raw token counts are stored alongside the computed USD cost and project. On startup, every event is repriced and re-attributed, so edits to `config/pricing.json` or `config/projects.json` apply to history after a restart. Only rows whose values change are rewritten.
 5. **Standard Library Collectors**:
-   - Telemetry scripts in `collector/` use only the Python standard library. They run independently on each host via `systemd` user timers.
+   - Scripts in `collector/` use only the Python standard library and run on each host from a systemd user timer.
 
 ---
 
 ## 3. Haskell Subsystem (`hub/`)
 
 ### File Map
-- [`hub/app/Main.hs`](hub/app/Main.hs): Application entrypoint. Loads configuration, initializes database, runs startup repricing, sets up Warp server threads.
+- [`hub/app/Main.hs`](hub/app/Main.hs): Entry point. Loads configuration, opens the database, runs startup repricing, wires handlers, and starts one Warp listener per bind address (each retried independently every 5 s on failure).
 - [`hub/src/Api.hs`](hub/src/Api.hs): Type-level Servant API definition.
-- [`hub/src/Config.hs`](hub/src/Config.hs): Environment variable parsing with sensible defaults.
-- [`hub/src/Db.hs`](hub/src/Db.hs): SQLite interface protected by an `MVar Connection`. Handles transactions, WAL configuration, and SQL aggregations.
-- [`hub/src/Html.hs`](hub/src/Html.hs): Servant MIME-type instance for Lucid HTML rendering.
-- [`hub/src/Pages.hs`](hub/src/Pages.hs): UI page templates (Overview, Usage, Projects, Hosts, Pricing) and formatting helpers.
-- [`hub/src/Pricing.hs`](hub/src/Pricing.hs): Model pricing resolver using longest-prefix matching.
-- [`hub/src/Registry.hs`](hub/src/Registry.hs): Project attribution engine matching session working directories to project paths.
-- [`hub/src/Types.hs`](hub/src/Types.hs): Domain types with permissive JSON decoders.
+- [`hub/src/Config.hs`](hub/src/Config.hs): Environment variable parsing with defaults, and tokens file loading.
+- [`hub/src/Db.hs`](hub/src/Db.hs): SQLite schema, transactions, ingest upserts, repricing and aggregation queries.
+- [`hub/src/Html.hs`](hub/src/Html.hs): Servant `HTML` content type for Lucid.
+- [`hub/src/Pages.hs`](hub/src/Pages.hs): Page templates (Overview, Usage, Projects, Hosts, Pricing), alerts and formatting helpers.
+- [`hub/src/Pricing.hs`](hub/src/Pricing.hs): Model price resolution by longest prefix and cost calculation.
+- [`hub/src/Registry.hs`](hub/src/Registry.hs): Project registry and working-directory attribution.
+- [`hub/src/Types.hs`](hub/src/Types.hs): Wire types with permissive JSON decoders (missing fields default, so older or newer collectors are not rejected).
 
-### Database Architecture (`hub/src/Db.hs`)
-The database uses SQLite in WAL (`Write-Ahead Logging`) mode with `NORMAL` synchronous flags and a 5-second busy timeout. Concurrency is managed via a single `MVar Connection`:
+### Database (`hub/src/Db.hs`)
+SQLite runs in WAL mode with `synchronous=NORMAL` and a 5-second busy timeout. All access goes through a single connection guarded by an `MVar`:
 ```haskell
 newtype Db = Db (MVar Connection)
 
 withConn :: Db -> (Connection -> IO a) -> IO a
 withConn (Db mv) = withMVar mv
 ```
-Since write traffic consists of periodic batch posts (every few minutes per host) and read traffic is interactive page visits, serializing connection access via `withMVar` avoids write-lock contention entirely while keeping memory usage under 20 MB.
+Writes are small periodic batches (one collector run every 5 minutes per host) and reads are page views, so serializing all access through one connection is sufficient and avoids write-lock contention.
 
-#### Primary Tables
-- `usage_events`: Individual LLM request records including token breakdowns (input, output, cache read, cache write 5m/1h, thinking), model ID, project attribution, and estimated cost.
-- `snapshots`: The most recent system, Ollama, container, and git repository state for each host stored as raw JSON.
-- `ingest_log`: Timestamp and count tracking for recent ingest batches per host.
+#### Tables
+- `usage_events`: One row per model response: token counts (input, output, cache read, cache write 5m/1h, thinking), model ID, session, working directory, attributed project, speed (fast mode) and estimated cost. Indexed by time, session, project, host and model.
+- `snapshots`: The latest snapshot per host (system metrics, services, containers, Ollama, git repos), stored as raw JSON and decoded when rendering.
+- `ingest_log`: Time and item count of the latest ingest per host and kind (`snapshot`, `usage:claude`, `usage:agy`).
 
-### Project Attribution Engine (`hub/src/Registry.hs`)
-When an AI assistant executes within a workspace, its working directory path (`cwd`) is captured. The hub attributes the session to a project by checking the path against all registered projects:
-1. Candidate project paths are loaded from `config/projects.json`.
-2. Paths are indexed sorted in descending order of length (`sortOn (Down . T.length . fst)`).
-3. The longest matching path prefix wins:
+### Project Attribution (`hub/src/Registry.hs`)
+Each usage event carries the working directory (`cwd`) its session ran in. The hub maps it to a project slug:
+1. Project paths are loaded from `config/projects.json`, with trailing slashes removed.
+2. Paths are sorted longest first (`sortOn (Down . T.length . fst)`).
+3. A `cwd` equal to `home` maps to `home`; otherwise the first (longest) path that equals or contains `cwd` wins, and anything unmatched maps to `other` ("Unassigned"):
    ```haskell
    attribute :: Registry -> Maybe Text -> Text
    attribute reg (Just cwd0)
@@ -110,84 +114,80 @@ When an AI assistant executes within a workspace, its working directory path (`c
        under p = cwd == p || (p <> "/") `T.isPrefixOf` cwd
    ```
 
-### Pricing Engine (`hub/src/Pricing.hs`)
-Costs are calculated based on API list prices per 1M tokens defined in `config/pricing.json`.
-- **Longest Prefix Matching**: A request for `claude-sonnet-4-5-20250929` matches against `"match": "claude-sonnet-4"`.
-- **Cache Multipliers**: Handles differentiated input caching (e.g. 5-minute ephemeral write vs. 1-hour write vs. cache read).
-- **Fast Mode & Long Context Multipliers**: Evaluates dynamic multipliers if request metadata indicates fast execution or token length exceeds configured thresholds.
+### Pricing (`hub/src/Pricing.hs`)
+Costs use API list prices in USD per 1M tokens from `config/pricing.json`.
+- **Longest prefix matching**: `claude-sonnet-4-5-20250929` matches `"match": "claude-sonnet-4"` unless a longer prefix is configured. Models with no match are stored as unpriced and listed in the Overview alerts and on the Pricing page.
+- **Cache rates**: Cache reads, 5-minute cache writes and 1-hour cache writes are priced separately, defaulting to 0.1×, 1.25× and 2× the input rate.
+- **Long context**: An optional `long_context` block supplies a second rate set used when the prompt (input plus cache tokens) exceeds its `above` threshold.
+- **Fast mode**: `fast_multiplier` scales the total cost of events whose `speed` is `"fast"`.
 
 ---
 
-## 4. Telemetry Collector Subsystem (`collector/`)
+## 4. Collector Subsystem (`collector/`)
 
-The collector runs as a non-privileged user script (`collector/dev_hub_collect.py`) driven by a systemd user timer every 5 minutes.
+`collector/dev_hub_collect.py` runs as an unprivileged user from a systemd user timer every 5 minutes. Its state is kept in `~/.local/state/dev-hub/collector.json` (delete it to resend everything).
 
 ### Components
-1. **Claude Code Collector (`collector/claude.py`)**:
-   - Inspects `~/.claude/projects/**/*.jsonl`.
-   - Tracks file offsets using `[inode, byte_offset]` pairs stored in `~/.local/state/dev-hub/collector.json`.
-   - Only processes newly appended lines to prevent re-reading transcripts.
-2. **Antigravity Collector (`collector/agy.py`)**:
-   - Opens local conversation SQLite databases (`~/.gemini/antigravity-cli/conversations/*.db`) in read-only immutable mode.
-   - Directly extracts token usage and model identities from serialized protobuf payloads without needing `.proto` files.
-3. **Host Snapshot Generator (`collector/dev_hub_collect.py`)**:
-   - `/proc/loadavg` & `/proc/meminfo` for load and memory.
-   - `/sys/class/thermal` and `/sys/class/hwmon` for CPU temperatures.
-   - `docker ps` JSON streaming for running containers.
-   - `http://127.0.0.1:11434/api/ps` for active Ollama model VRAM allocation.
-   - Git subprocess queries for repository state (uncommitted changes, unmerged branches, upstream ahead/behind counts).
-
----
+1. **Claude Code (`collector/claude.py`)**:
+   - Reads `~/.claude/projects/**/*.jsonl`.
+   - Tracks `[inode, bytes consumed]` per file, so each run reads only newly appended lines; a changed inode or truncated file is re-read from the start.
+2. **Antigravity (`collector/agy.py`)**:
+   - Reads conversation SQLite databases under `~/.gemini/antigravity-cli/conversations/` (CLI) and `~/.gemini/antigravity/conversations/` (IDE), opened read-only (`immutable=1` when no WAL sidecar files are present). Nothing under `~/.gemini` is written.
+   - Decodes token usage and model IDs from the stored protobuf payloads without `.proto` files.
+   - All conversations are re-read each run; `push_usage` sends only events whose content digest changed since the last run.
+3. **Host snapshot (`collector/dev_hub_collect.py`)**:
+   - `/proc/loadavg`, `/proc/meminfo`, `/proc/uptime` and `statvfs` on configured mounts for load, memory, uptime and disk usage.
+   - `/sys/class/thermal` or `/sys/class/hwmon` for CPU temperature.
+   - `docker ps -a` for all containers with state and health (only when `docker` is enabled in the collector config).
+   - Ollama `/api/ps` (loaded models, VRAM, context length) and `/api/tags` (installed models).
+   - HTTP checks for configured `services`.
+   - Fetches the project registry from `/api/v1/registry` and runs git queries for each project path present on the machine (branch, changed files, ahead/behind upstream, remote, unmerged branches, recent commits).
+   - A failure in one section is recorded in the snapshot's `errors` list instead of aborting the run.
 
 ### Demo Seeder (`demo/seed.py`)
-Posts fictional usage events and host snapshots through the same `/api/v1/*` endpoints as real collectors, authenticated with `demo/demo-tokens.json`. Every (machine, day) pair seeds its own RNG, so history is reproducible and re-posting is idempotent. While running it adds a live session stream and refreshes snapshots every `DEMO_INTERVAL` seconds. Its project list mirrors `config/projects.json`.
+Posts fictional usage events and host snapshots through the same `/api/v1/*` endpoints as real collectors, authenticated with `demo/demo-tokens.json`. Each (machine, day) pair seeds its own RNG, so the backfill (`DEMO_BACKFILL_DAYS`, default 150) is reproducible and re-posting is idempotent. While running it adds live sessions and refreshes snapshots every `DEMO_INTERVAL` seconds (default 300); `--once` backfills and exits. Its project list mirrors `config/projects.json`.
 
 ---
 
 ## 5. How to Extend
 
 ### Adding a New AI Assistant Parser
-To add support for a new AI tool (e.g., `toolx`):
+To add support for a new tool (e.g. `toolx`):
 
-1. **Create the Parser**: Add `collector/toolx.py`:
+1. **Create the parser**: Add `collector/toolx.py` with a `collect` function that returns events in the usage schema. The existing parsers differ: `claude.collect(home, offsets)` returns `(events, offsets)` for incremental reads, while `agy.collect(home)` returns all events and relies on digest dedup.
    ```python
-   def collect(home_dir: pathlib.Path, state: dict) -> tuple[list[dict], dict]:
-       # Extract events matching the schema:
-       # {"id": str, "session": str, "ts": ISO8601, "model": str,
-       #  "project": str, "input": int, "output": int, "cache_read": int, ...}
-       return events, new_state
+   def collect(home: pathlib.Path) -> list[dict]:
+       # {"id": str, "session": str, "ts": ISO8601, "model": str, "project": cwd,
+       #  "input": int, "output": int, "cache_read": int,
+       #  "cache_write_5m": int, "cache_write_1h": int, "thinking": int}
+       return events
    ```
-2. **Invoke in Collector**: Import and call `toolx.collect` in `collector/dev_hub_collect.py`:
+2. **Call it from the collector**: In `main()` in `collector/dev_hub_collect.py`, import the module and push its events:
    ```python
-   xevs, new_state = toolx.collect(HOME, state.get("toolx", {}))
-   push_usage(cfg, state, "toolx", xevs)
+   n = push_usage(cfg, state, "toolx", toolx.collect(HOME))
    ```
-3. **Map Display Name**: Update `toolName` in `hub/src/Pages.hs`:
-   ```haskell
-   toolName = \case
-     "claude" -> "Claude Code"
-     "agy"    -> "Antigravity"
-     "toolx"  -> "ToolX"
-     t        -> t
-   ```
+   `install.sh` copies every `collector/*.py`, so no installer change is needed.
+3. **Show it in the hub**: In `hub/src/Pages.hs`, add a display name to `toolName` (unknown IDs fall back to the raw ID), and add the ID to the hardcoded assistant lists: the Overview usage table (`forM ["claude", "agy"]`), the Usage page tool filter, and the Projects page per-assistant table.
+4. **Price its models**: Add entries for the tool's model IDs to `config/pricing.json`.
 
 ### Adding a New Web Page
-1. Add route to `API` in `hub/src/Api.hs`:
+1. Add a route to `API` in `hub/src/Api.hs`:
    ```haskell
    :<|> "custom" :> Get '[HTML] (Html ())
    ```
-2. Add navigation item in `Pages.hs`:
+2. Implement `customPage :: Env -> IO (Html ())` in `hub/src/Pages.hs`.
+3. Add a navigation entry to `navItems` in the page layout in `Pages.hs`:
    ```haskell
    navItems = [ ..., ("/custom", "Custom") ]
    ```
-3. Implement `customPage :: Env -> IO (Html ())` in `hub/src/Pages.hs`.
-4. Connect the handler in `server` in `hub/app/Main.hs`.
+4. Add the handler to `server` in `hub/app/Main.hs` at the same position as the route in `API` (Servant matches handlers to routes by order).
 
 ---
 
-## 6. Security & Isolation Guardrails
+## 6. Security
 
-- **Token Authentication**: All write endpoints require `Authorization: Bearer <token>`. The bearer token is checked against `tokens.json`.
-- **Host Impersonation Prevention**: If token `A` belongs to host `"node1"`, an ingest payload claiming `"host": "node2"` is rejected with HTTP 403.
-- **Zero Inbound Network Surface**: Collector nodes do not open inbound ports; they only make outbound HTTPS/HTTP POST requests to the Hub.
-- **No Remote Code Execution**: All configurations (`pricing.json`, `projects.json`) are static declarative JSON; no shell expressions or arbitrary templates are executed.
+- **Token authentication**: The ingest endpoints and `/api/v1/registry` require `Authorization: Bearer <token>`, checked against `tokens.json`. Unknown or missing tokens get HTTP 401.
+- **Host binding**: Each token maps to one host. An ingest payload whose `host` differs from the token's host is rejected with HTTP 403.
+- **Unauthenticated pages**: Browser pages have no login. The hub binds to `127.0.0.1` by default; set `HUB_BIND` only to addresses on trusted networks.
+- **No inbound ports on collectors**: Collectors only make outbound requests to the hub.
+- **Declarative config**: `pricing.json`, `projects.json` and `tokens.json` are plain JSON; nothing in them is executed.

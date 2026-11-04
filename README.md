@@ -2,6 +2,14 @@
 
 **Dev Hub** is a self-hosted dashboard, written in **Haskell**, for tracking AI coding-assistant usage, project status and machine health across several machines. A small Python collector on each machine reports Claude Code and Antigravity token usage, git state, host metrics, Docker containers and Ollama models to the hub. The hub attributes usage to projects by working directory, estimates cost at API list prices, and serves the results as server-rendered pages.
 
+Screenshots below are from the bundled demo (fictional machines and projects).
+
+| Overview | Usage |
+|---|---|
+| ![Overview page: alerts, quick links, machines, AI usage and projects](docs/screenshots/overview.png) | ![Usage page: filters, totals, cost-per-day chart by machine, and breakdown table](docs/screenshots/usage.png) |
+| **Projects** | **Hosts** |
+| ![Projects page: project card with summary, major updates, recent commits, AI usage and git state](docs/screenshots/projects.png) | ![Hosts page: system metrics, disks, Ollama models, services and containers](docs/screenshots/hosts.png) |
+
 ---
 
 ## Features
