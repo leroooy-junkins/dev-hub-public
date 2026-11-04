@@ -114,7 +114,7 @@ def _ts(d: dict) -> str | None:
     sec = _int(d, 1)
     if sec <= 0:
         return None
-    t = _dt.datetime.fromtimestamp(sec, _dt.UTC) + _dt.timedelta(microseconds=_int(d, 2) // 1000)
+    t = _dt.datetime.fromtimestamp(sec, _dt.timezone.utc) + _dt.timedelta(microseconds=_int(d, 2) // 1000)
     return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
 
 

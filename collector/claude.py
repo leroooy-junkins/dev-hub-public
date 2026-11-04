@@ -57,9 +57,12 @@ def collect(home: pathlib.Path, offsets: dict) -> tuple[list[dict], dict]:
         if off == st.st_size:
             new_offsets[key] = [st.st_ino, off]
             continue
-        with open(path, "rb") as f:
-            f.seek(off)
-            chunk = f.read()
+        try:
+            with open(path, "rb") as f:
+                f.seek(off)
+                chunk = f.read()
+        except OSError:  # removed or unreadable since stat(): skip, retry next run
+            continue
         end = chunk.rfind(b"\n") + 1  # only whole lines
         for line in chunk[:end].splitlines():
             if b'"assistant"' not in line:

@@ -70,7 +70,7 @@ loadRegistry fp = eitherDecodeFileStrict fp >>= \case
     Success (RegFile ps home ql) -> pure Registry
       { regProjects = ps
       , regRaw = raw
-      , regHome = home
+      , regHome = T.dropWhileEnd (== '/') home
       , regQuickLinks = ql
       , regIndex = sortOn (Down . T.length . fst)
           [ (T.dropWhileEnd (== '/') path, pSlug p) | p <- ps, path <- pPaths p ]

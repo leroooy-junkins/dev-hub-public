@@ -19,6 +19,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Time.Zones (TZ, localTimeToUTCTZ, utcToLocalTimeTZ)
 import Lucid
 import Lucid.Base (makeAttributes)
+import Network.HTTP.Types.URI (urlEncode)
 import Text.Printf (printf)
 
 import Config
@@ -68,6 +69,10 @@ attr :: Text -> Text -> Attributes
 attr = makeAttributes
 
 -- * Formatting
+
+-- | Percent-encode a query-string value.
+qv :: Text -> Text
+qv = TE.decodeUtf8 . urlEncode True . TE.encodeUtf8
 
 tshow :: Show a => a -> Text
 tshow = T.pack . show
@@ -330,7 +335,7 @@ timeline tz rs ag p = Timeline{..}
     newest = maxMay updSignals
     tlUpdated = fst <$> newest
     tlUpdatedExact = maybe False snd newest
-    repoNames = nubBy (==) [ T.takeWhileEnd (/= '/') (rsPath r) | (_, r) <- rs ]
+    repoNames = nubOrd [ T.takeWhileEnd (/= '/') (rsPath r) | (_, r) <- rs ]
     label r = if length repoNames > 1 then T.takeWhileEnd (/= '/') (rsPath r) else ""
     tlCommits = nubBy (\(t1, _, m1) (t2, _, m2) -> t1 == t2 && m1 == m2) $ sortOn (\(t, _, _) -> Down t)
       [ (cmTs c, label r, cmMsg c) | (_, r) <- rs, c <- rsRecent r ]
@@ -433,12 +438,13 @@ usagePage env now UsageQuery{..} = do
   let nonEmpty = mfilter' (not . T.null)
       tool = nonEmpty uqTool
       host = nonEmpty uqHost
-      win = fromMaybe "7d" (nonEmpty uqWindow)
-      grpKey = fromMaybe "day" (nonEmpty uqGroup)
+      pick ks d v = fromMaybe d (mfilter' (`elem` ks) v)
+      win = pick [ k | (k, _, _) <- windows ] "7d" uqWindow
+      grpKey = pick [ k | (k, _, _) <- groups ] "day" uqGroup
       grp = maybe GDay (\(_, _, g) -> g) (find (\(k, _, _) -> k == grpKey) groups)
       proj = nonEmpty uqProject
       model = nonEmpty uqModel
-      metric = fromMaybe "cost" (nonEmpty uqMetric)
+      metric = pick ["cost", "tokens"] "cost" uqMetric
       f = Filter tool host (windowSince now win) proj model
       bucket = if win == "24h" then GHour else GDay
   models <- distinctValues (envDb env) "model"
@@ -634,14 +640,13 @@ breakdownTable env now grp metric rows0 = div_ [class_ "card"] $ do
       GDay -> "Day"; GHour -> "Hour"; GModel -> "Model"; GProject -> "Project"; GHost -> "Machine"
       GTool -> "Assistant"; GSession -> "Session"; GCwd -> "Working directory"; GTotal -> ""
     keyCell a = case grp of
-      GProject -> a_ [href_ ("/usage?project=" <> aKey a <> "&window=all&group=session")] $ do
+      GProject -> a_ [href_ ("/usage?project=" <> qv (aKey a) <> "&window=all&group=session")] $ do
         span_ [class_ "sw", attr "style" ("background:" <> projColor reg (aKey a))] ""
         toHtml (projName reg (aKey a))
       GTool -> toHtml (toolName (aKey a))
-      GSession -> span_ [class_ "mono", attr "title" (aKey a)] (toHtml (T.take 8 (aKey a) <> " · " <> hosts a <> " · started " <> ago now (aFirst a)))
+      GSession -> span_ [class_ "mono", attr "title" (aKey a)] (toHtml (T.take 8 (aKey a) <> " · " <> aHosts a <> " · started " <> ago now (aFirst a)))
       GCwd -> span_ [class_ "mono"] (toHtml (aKey a))
       _ -> toHtml (aKey a)
-    hosts a = aHosts a
 
 -- * Projects
 
@@ -706,7 +711,7 @@ projectsPage env now = do
               span_ [class_ "item muted", attr "data-tip" (T.intercalate "\n" (models a))]
                 (toHtml (plural (length (models a)) "model" "s"))
             unless (null (pModels p)) $ span_ [class_ "item muted"] (toHtml ("local: " <> T.intercalate ", " (pModels p)))
-            unless (null ai) $ a_ [class_ "item", href_ ("/usage?project=" <> slug <> "&window=30d&group=session")] "Sessions →"
+            unless (null ai) $ a_ [class_ "item", href_ ("/usage?project=" <> qv slug <> "&window=30d&group=session")] "Sessions →"
           unless (null rs) $ do
             dt_ "Git"
             dd_ $ forM_ rs $ \(h, r) -> gitItem (length rs > 1) h r
@@ -729,7 +734,7 @@ hostsPage env now = do
   ingests <- lastIngest (envDb env)
   pure $ page "Hosts" "Hosts" $ do
     h1_ "Machines"
-    forM_ hosts $ \hv@HostView{..} -> section_ [class_ "card", id_ hvName] $ do
+    forM_ hosts $ \HostView{..} -> section_ [class_ "card", id_ hvName] $ do
       div_ [class_ "card-h"] $ do
         h2_ (toHtml hvName)
         span_ [class_ "muted right"] (toHtml ("report " <> ago now hvReceived <> maybe "" ((" · collector " <>) . snCollector) hvSnap))
@@ -737,10 +742,10 @@ hostsPage env now = do
         [ k <> " " <> ago now r <> " (last batch " <> tshow n <> ")" | (h, k, r, n) <- ingests, h == hvName ]
       case hvSnap of
         Nothing -> p_ [class_ "muted"] "No snapshot yet."
-        Just s -> hostDetail now hv s
+        Just s -> hostDetail s
 
-hostDetail :: Int -> HostView -> Snapshot -> Html ()
-hostDetail _ _ Snapshot{..} = do
+hostDetail :: Snapshot -> Html ()
+hostDetail Snapshot{..} = do
   unless (null snErrors) $ ul_ [class_ "alerts"] $ forM_ snErrors (li_ . toHtml)
   div_ [class_ "cols"] $ do
     forM_ snSystem $ \si -> div_ $ do

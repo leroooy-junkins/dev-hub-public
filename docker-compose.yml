@@ -16,6 +16,8 @@ services:
       - HUB_TOKENS=/app/config/tokens.json
       - HUB_STATIC=/app/static
       - HUB_HOSTS=workstation
+      # day buckets and "Today" use this zone; set e.g. TZ=America/Chicago in .env
+      - TZ=${TZ:-UTC}
     volumes:
       - dev-hub-data:/data
       - ./config:/app/config:ro

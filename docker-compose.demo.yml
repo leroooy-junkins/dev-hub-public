@@ -13,6 +13,7 @@ services:
       - HUB_DB=/data/dev-hub.db
       - HUB_TOKENS=/app/demo/demo-tokens.json
       - HUB_HOSTS=workstation,server,laptop
+      - TZ=${TZ:-UTC}
     volumes:
       - dev-hub-demo:/data
       - ./config:/app/config:ro
