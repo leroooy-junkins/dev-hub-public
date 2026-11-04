@@ -26,7 +26,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import agy  # noqa: E402
 import claude  # noqa: E402
 
-VERSION = "0.2.3"
+VERSION = "0.2.4"
 HOME = pathlib.Path.home()
 CONFIG = HOME / ".config" / "dev-hub" / "collector.json"
 STATE = HOME / ".local" / "state" / "dev-hub" / "collector.json"
@@ -95,7 +95,9 @@ def system_info(cfg: dict) -> dict:
             s = os.statvfs(m)
         except OSError:
             continue
-        disks.append({"mount": m, "total": s.f_blocks * s.f_frsize, "used": (s.f_blocks - s.f_bfree) * s.f_frsize})
+        used = (s.f_blocks - s.f_bfree) * s.f_frsize
+        # total excludes root-reserved blocks, like df, so % used and free match what non-root writers see
+        disks.append({"mount": m, "total": used + s.f_bavail * s.f_frsize, "used": used})
     return {
         "load1": load1, "cpus": os.cpu_count() or 1,
         "mem_total": mem.get("MemTotal", 0), "mem_avail": mem.get("MemAvailable", 0),
@@ -192,14 +194,14 @@ def repo_status(slug: str, path: str) -> dict | None:
     except subprocess.CalledProcessError:
         pass  # no upstream
     try:
-        ts, _, msg = git("log", "-1", "--format=%cI%x00%s").partition("\x00")
+        ts, _, msg = git("log", "-1", "--format=%aI%x00%s").partition("\x00")
         st["last_commit_ts"], st["last_commit_msg"] = ts, msg
     except subprocess.CalledProcessError:
         pass  # empty repo
     try:
-        roots = git("log", "--max-parents=0", "--format=%cI", "HEAD").split()
+        roots = git("log", "--max-parents=0", "--format=%aI", "HEAD").split()
         st["first_commit_ts"] = min(roots, key=lambda t: dt.datetime.fromisoformat(t)) if roots else None
-        recent = git("log", "--no-merges", "-n", "8", "--format=%cI%x00%s").splitlines()
+        recent = git("log", "--no-merges", "-n", "8", "--format=%aI%x00%s").splitlines()
         st["recent"] = [{"ts": t, "msg": m} for t, _, m in (r.partition("\x00") for r in recent)]
     except subprocess.CalledProcessError:
         pass  # empty repo
@@ -258,9 +260,10 @@ def main() -> int:
         log(f"claude: {e}")
         rc = 1
     try:
-        aevs = agy.collect(HOME)
+        aevs, agy_cache, parsed = agy.collect(HOME, state.get("agy_dbs"))
         n = push_usage(cfg, state, "agy", aevs)
-        log(f"agy: {n} new/updated of {len(aevs)}")
+        state["agy_dbs"] = agy_cache  # only once pushed, like claude_offsets
+        log(f"agy: {n} new/updated of {len(aevs)} read ({parsed}/{len(agy_cache['dbs'])} dbs parsed)")
     except Exception as e:  # noqa: BLE001 - one failing source must not block the rest
         log(f"agy: {e}")
         rc = 1

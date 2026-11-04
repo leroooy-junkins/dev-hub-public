@@ -38,6 +38,8 @@ import tempfile
 import urllib.parse
 
 APPS = (("antigravity-cli", "agy-cli"), ("antigravity", "agy-ide"))
+# Bump when extraction changes, so every cached conversation DB is parsed again.
+PARSER_VERSION = 1
 
 
 # --- protobuf wire format -----------------------------------------------------
@@ -185,7 +187,8 @@ def _summary_workspaces(app_dir: pathlib.Path) -> dict[str, str]:
 
 # --- per-conversation extraction -------------------------------------------------
 
-def _conversation(db: pathlib.Path, app: str, ws_fallback: dict[str, str]) -> list[dict]:
+def _conversation(db: pathlib.Path, app: str, ws_fallback: dict[str, str]) -> list[dict] | None:
+    """Usage events of one conversation DB, or None if it could not be read."""
     session = db.stem
     try:
         meta_rows, steps, gens = _query(db, [
@@ -195,7 +198,7 @@ def _conversation(db: pathlib.Path, app: str, ws_fallback: dict[str, str]) -> li
         ])
     except sqlite3.DatabaseError as e:
         print(f"agy: skipping {db}: {e}", file=sys.stderr)
-        return []
+        return None
 
     project, created = None, None
     for (blob,) in meta_rows:
@@ -258,9 +261,29 @@ def _conversation(db: pathlib.Path, app: str, ws_fallback: dict[str, str]) -> li
     return events
 
 
-def collect(home: pathlib.Path) -> list[dict]:
-    """Return every usage event found under home/.gemini. Idempotent: same input -> same ids."""
+def _sig(db: pathlib.Path, workspace: str | None) -> list:
+    """Changes whenever the DB, its WAL sidecars, or its workspace fallback change."""
+    out: list = []
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            st = db.with_name(db.name + suffix).stat()
+            out += [st.st_mtime_ns, st.st_size]
+        except FileNotFoundError:
+            out += [0, 0]
+    return out + [workspace]
+
+
+def collect(home: pathlib.Path, cache: dict | None = None) -> tuple[list[dict], dict, int]:
+    """Usage events under home/.gemini from conversation DBs that changed since `cache`.
+
+    Returns (events, new_cache, dbs_parsed). Pass new_cache back next run, and only after
+    the events were delivered, so a failed push re-reads them. Idempotent: same input ->
+    same ids. With no cache every DB is parsed.
+    """
+    old = cache.get("dbs", {}) if cache and cache.get("v") == PARSER_VERSION else {}
+    sigs: dict[str, list] = {}
     events: dict[str, dict] = {}
+    parsed = 0
     for dirname, app in APPS:
         app_dir = pathlib.Path(home) / ".gemini" / dirname
         conv = app_dir / "conversations"
@@ -268,16 +291,25 @@ def collect(home: pathlib.Path) -> list[dict]:
             continue
         ws = _summary_workspaces(app_dir)
         for db in sorted(conv.glob("*.db")):
-            for ev in _conversation(db, app, ws):
+            sig = _sig(db, ws.get(db.stem))
+            if old.get(str(db)) == sig:
+                sigs[str(db)] = sig
+                continue
+            evs = _conversation(db, app, ws)
+            parsed += 1
+            if evs is None:
+                continue  # unreadable now; no cache entry, so it is retried next run
+            sigs[str(db)] = sig
+            for ev in evs:
                 events.setdefault(ev["id"], ev)
-    return sorted(events.values(), key=lambda e: (e["ts"], e["id"]))
+    return sorted(events.values(), key=lambda e: (e["ts"], e["id"])), {"v": PARSER_VERSION, "dbs": sigs}, parsed
 
 
 if __name__ == "__main__":
     import collections
     import socket
 
-    evs = collect(pathlib.Path.home())
+    evs, _, _ = collect(pathlib.Path.home())
     print(f"host={socket.gethostname()} events={len(evs)} "
           f"sessions={len({e['session'] for e in evs})}")
     if evs:
