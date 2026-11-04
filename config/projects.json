@@ -1,5 +1,5 @@
 {
-  "_comment": "Project registry. 'paths' attribute AI sessions by working directory (longest prefix wins, any machine) and tell each machine's collector which git repos to report. 'summary', 'started' and 'updates' feed the Projects views; dates and commits are merged in from git and AI history. 'color' picks the accent (1-8 = --series-N, 0 = neutral grey). 'quick_links' are the Overview shortcuts; give 'host' and 'container' to show that container's status. This file matches the demo seeder (demo/seed.py): replace it with your own projects.",
+  "_comment": "Project registry. 'paths' attribute AI sessions by working directory (longest prefix wins, any machine) and tell each machine's collector which git repos to report. 'description', 'summary' and 'updates' are written for anyone to read, so keep them in plain language; 'tech' holds the specific languages, frameworks, libraries and techniques (not generic tools like Docker, Git or Markdown) for the collapsed 'Built with' list. 'started' and 'updates' feed the Projects views; dates and commits are merged in from git and AI history. 'color' picks the accent (1-8 = --series-N, 0 = neutral grey). 'quick_links' are the Overview shortcuts; give 'host' and 'container' to show that container's status. This file matches the demo seeder (demo/seed.py): replace it with your own projects.",
   "home": "/home/user",
   "quick_links": [
     {"label": "Open WebUI", "url": "http://localhost:3000", "host": "workstation", "container": "open-webui"},
@@ -16,78 +16,84 @@
       "description": "This dashboard: AI usage, projects and machines in one place.",
       "paths": ["/home/user/code/dev-hub"],
       "links": [{"label": "Dashboard", "url": "http://localhost:8000"}],
-      "summary": "A Haskell (Servant + Lucid + htmx) dashboard fed by small stdlib Python collectors on each machine. Tracks Claude Code and Antigravity token usage at API-equivalent prices, git state per project, and host health.",
+      "summary": "This dashboard. It shows how much the AI coding assistants are used on each computer (and what that would cost at regular pay-as-you-go prices), where each project stands, and whether each machine is healthy. A small program on each computer sends in an update every 5 minutes.",
+      "tech": ["Haskell", "Servant", "Warp", "Lucid", "htmx", "SQLite", "Python (stdlib)"],
       "updates": [
-        {"date": "2026-10-28", "text": "Projects page merges curated updates with every machine's git history."},
-        {"date": "2026-10-19", "text": "Usage explorer: filters, stacked per-machine chart and session drill-down."},
-        {"date": "2026-10-08", "text": "First collector posting Claude Code usage and host snapshots."}
+        {"date": "2026-10-28", "text": "Project pages combine hand-written milestones with the history from every computer."},
+        {"date": "2026-10-19", "text": "Usage page: filters, a chart split by computer, and a list of individual sessions."},
+        {"date": "2026-10-08", "text": "First version: Claude Code usage and machine health from one computer."}
       ],
       "color": 1
     },
     {
       "slug": "ledger",
       "name": "Ledger",
-      "description": "Self-hosted budgeting app with bank import and envelope budgets.",
+      "description": "A personal budgeting app that imports bank statements.",
       "paths": ["/home/user/code/ledger"],
       "links": [{"label": "Local app", "url": "http://localhost:5173"}, {"label": "API docs", "url": "http://localhost:8080/docs"}],
-      "summary": "SvelteKit frontend over a Go API and Postgres. Imports CSV and OFX exports, applies recurring rules, and rolls envelope budgets over at month end.",
+      "summary": "A budgeting app that runs at home instead of in the cloud. It imports the statements your bank lets you download, sorts transactions with rules you set up once, and gives each spending category its own monthly budget, with anything left over carried into the next month.",
+      "tech": ["Go", "SvelteKit", "Svelte 5", "PostgreSQL 16", "CSV & OFX import", "Envelope budgeting"],
       "updates": [
-        {"date": "2026-10-24", "text": "OFX importer and duplicate detection across imports."},
-        {"date": "2026-09-30", "text": "Migrated to Svelte 5 and Postgres 16."},
-        {"date": "2026-08-12", "text": "Envelope budgets with month-end rollover."},
-        {"date": "2026-06-21", "text": "First usable build: accounts, transactions, categories."}
+        {"date": "2026-10-24", "text": "Imports another common bank file format and skips transactions it has already seen."},
+        {"date": "2026-09-30", "text": "Moved to newer versions of its web framework and database."},
+        {"date": "2026-08-12", "text": "A monthly budget per category, with leftovers carried over."},
+        {"date": "2026-06-21", "text": "First usable version: accounts, transactions and categories."}
       ],
       "color": 2
     },
     {
       "slug": "rag-notes",
       "name": "Notes RAG",
-      "description": "Ask questions of a markdown notes folder with local models only.",
+      "description": "Ask questions about your own notes, answered by an AI that runs locally.",
       "paths": ["/home/user/code/rag-notes"],
       "models": ["nomic-embed-text:latest", "llama3.1:8b"],
       "links": [{"label": "Open WebUI", "url": "http://localhost:3000"}],
-      "summary": "Indexes a notes directory into sqlite-vec with Ollama embeddings, combines BM25 and vector search, and answers with citations through a local model. Exposed to Open WebUI as a tool.",
+      "summary": "Lets you ask questions about a folder of notes and get answers that point back to the notes they came from. It finds relevant passages by both keywords and meaning, and everything runs on your own computer, so the notes never leave it. It also plugs into a chat app as a tool.",
+      "tech": ["Python", "Ollama", "nomic-embed-text", "llama3.1:8b", "sqlite-vec", "BM25 + vector hybrid search", "Reranking", "Open WebUI tool"],
       "updates": [
-        {"date": "2026-10-15", "text": "Hybrid search plus reranking: eval accuracy 71% to 86%."},
-        {"date": "2026-09-10", "text": "Answers cite the source notes they used."}
+        {"date": "2026-10-15", "text": "Better search: correct answers on the test questions rose from 71% to 86%."},
+        {"date": "2026-09-10", "text": "Answers now point to the notes they came from."}
       ],
       "color": 3
     },
     {
       "slug": "infra",
       "name": "Infra",
-      "description": "Compose stacks, backups and monitoring for the home server.",
+      "description": "The setup that runs the home server: apps, backups and monitoring.",
       "paths": ["/home/user/code/infra", "/srv/infra"],
       "links": [{"label": "Grafana", "url": "https://grafana.example.com"}],
-      "summary": "Docker Compose definitions for the server (Traefik, Gitea, Postgres, MinIO, Grafana/Prometheus), restic backups to a second disk, and Renovate-pinned image versions.",
+      "summary": "Everything the home server runs: a private code host, a database, file storage and dashboards that show how the machines are doing, all behind one web entry point. Nightly backups go to a second disk, and app versions are kept up to date automatically.",
+      "tech": ["Docker Compose", "Traefik", "Gitea", "PostgreSQL", "MinIO", "Prometheus", "Grafana", "restic", "Renovate"],
       "updates": [
-        {"date": "2026-10-02", "text": "Nightly Postgres dumps included in restic backups."},
-        {"date": "2026-07-18", "text": "Prometheus and Grafana with node exporter dashboards."}
+        {"date": "2026-10-02", "text": "The database is now included in the nightly backups."},
+        {"date": "2026-07-18", "text": "Dashboards that show each machine's health over time."}
       ],
       "color": 4
     },
     {
       "slug": "ember",
       "name": "Ember",
-      "description": "Terminal roguelike in Rust.",
+      "description": "A dungeon-exploring game that runs in the terminal.",
       "paths": ["/home/user/code/ember"],
-      "summary": "Procedurally generated caves, shadowcasting field of view, and A* monsters, rendered with ratatui. On hold after the 0.3 release.",
+      "summary": "A dungeon-crawling game played in a terminal window. Every cave is generated fresh, you only see what your character could see, and monsters find their way to you around obstacles. On hold after the 0.3 release.",
+      "tech": ["Rust", "ratatui", "Procedural cave generation", "Shadowcasting field of view", "A* pathfinding"],
       "updates": [
-        {"date": "2026-09-28", "text": "0.3 release: save games and ranged combat."},
-        {"date": "2026-08-03", "text": "Playable dungeon with inventory and items."}
+        {"date": "2026-09-28", "text": "0.3: save your game and fight from a distance."},
+        {"date": "2026-08-03", "text": "Playable dungeon with items to collect and carry."}
       ],
       "color": 5
     },
     {
       "slug": "minilang",
       "name": "MiniLang",
-      "description": "A small functional language: parser, type checker and bytecode VM.",
+      "description": "A small programming language built from scratch.",
       "paths": ["/home/user/code/minilang"],
-      "summary": "Hindley-Milner type inference, closures, pattern matching and a mark-and-sweep collected bytecode VM. Feature complete.",
+      "summary": "A small programming language written from scratch. It reads programs, works out the type of every value without being told, and runs them on its own virtual machine, which cleans up unused memory automatically. Feature complete.",
+      "tech": ["OCaml", "Hindley–Milner type inference", "Pattern matching", "Closures", "Bytecode VM", "Mark-and-sweep GC", "Golden tests"],
       "updates": [
-        {"date": "2026-08-18", "text": "Garbage collector and golden codegen tests; feature complete."},
-        {"date": "2026-06-30", "text": "Bytecode VM runs the full test suite."},
-        {"date": "2026-05-12", "text": "Parser and type checker for the core language."}
+        {"date": "2026-08-18", "text": "Automatic memory cleanup and tests that compare output against saved results; feature complete."},
+        {"date": "2026-06-30", "text": "The virtual machine runs the full test suite."},
+        {"date": "2026-05-12", "text": "Reads and type-checks the core language."}
       ],
       "color": 7
     }
