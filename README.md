@@ -10,6 +10,12 @@ Screenshots below are from the bundled demo (fictional machines and projects).
 | **Projects** | **Hosts** |
 | ![Projects page: project card with summary, major updates, recent commits, AI usage and git state](docs/screenshots/projects.png) | ![Hosts page: system metrics, disks, Ollama models, services and containers](docs/screenshots/hosts.png) |
 
+**Mobile.** The pages are responsive and work in mobile browsers (viewport meta tag, layout reflow at 640px and below). Same demo at 390 px wide:
+
+| Overview | Usage | Projects | Hosts |
+|---|---|---|---|
+| <img src="docs/screenshots/mobile-overview.png" alt="Overview page on a phone"> | <img src="docs/screenshots/mobile-usage.png" alt="Usage page on a phone"> | <img src="docs/screenshots/mobile-projects.png" alt="Projects page on a phone"> | <img src="docs/screenshots/mobile-hosts.png" alt="Hosts page on a phone"> |
+
 ---
 
 ## Features
