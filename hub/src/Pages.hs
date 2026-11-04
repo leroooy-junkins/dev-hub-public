@@ -4,12 +4,12 @@ module Pages
   , UsageQuery(..)
   ) where
 
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (forM, forM_, mfilter, unless, when)
 import Data.Aeson (eitherDecodeStrict)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (find, nubBy, sortOn)
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, isJust, listToMaybe)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Ord (Down(..))
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -264,8 +264,7 @@ usageCompact env now = do
     cells <- forM ws $ \(k, _) -> do
       let f = emptyFilter { fTool = Just tool, fSince = windowSince now k }
       byHost <- aggregate (envDb env) f GHost
-      tot <- aggregate (envDb env) f GTotal
-      pure (k, listToMaybe tot, byHost)
+      pure (k, sumAggs byHost, byHost) -- one session belongs to one host, so the rows add up
     daily <- aggregate (envDb env) emptyFilter { fTool = Just tool, fSince = since } GDay
     let perDay = [ (d, maybe 0 aCost (find ((== T.pack (showGregorian d)) . aKey) daily)) | d <- days ]
     pure (tool, cells, perDay)
@@ -426,8 +425,7 @@ gitItem many h r = span_ [class_ "item", attr "data-tip" (h <> " " <> rsPath r)]
 -- * Usage explorer
 
 data UsageQuery = UsageQuery
-  { uqHxRequest, uqHxHistoryRestore :: Maybe Text
-  , uqTool, uqHost, uqWindow, uqGroup, uqProject, uqModel, uqMetric :: Maybe Text
+  { uqTool, uqHost, uqWindow, uqGroup, uqProject, uqModel, uqMetric :: Maybe Text
   }
 
 groups :: [(Text, Text, GroupBy)]
@@ -435,10 +433,10 @@ groups = [("day", "Day", GDay), ("model", "Model", GModel), ("project", "Project
 
 usagePage :: Env -> Int -> UsageQuery -> IO (Html ())
 usagePage env now UsageQuery{..} = do
-  let nonEmpty = mfilter' (not . T.null)
+  let nonEmpty = mfilter (not . T.null)
       tool = nonEmpty uqTool
       host = nonEmpty uqHost
-      pick ks d v = fromMaybe d (mfilter' (`elem` ks) v)
+      pick ks d v = fromMaybe d (mfilter (`elem` ks) v)
       win = pick [ k | (k, _, _) <- windows ] "7d" uqWindow
       grpKey = pick [ k | (k, _, _) <- groups ] "day" uqGroup
       grp = maybe GDay (\(_, _, g) -> g) (find (\(k, _, _) -> k == grpKey) groups)
@@ -477,21 +475,14 @@ usagePage env now UsageQuery{..} = do
         sel "group" grpKey [ (k, l) | (k, l, _) <- groups ]
         sel "metric" metric [("cost", "API-equivalent $"), ("tokens", "Fresh tokens")]
         noscript_ $ button_ [type_ "submit"] "Apply"
-      isHistoryRestore = case T.toLower . T.strip <$> uqHxHistoryRestore of
-        Nothing      -> False
-        Just "false" -> False
-        Just ""      -> False
-        Just _       -> True
-      isFragment = isJust uqHxRequest && not isHistoryRestore
-  if isFragment
-    then pure results
-    else pure $ page "Usage" "Usage" $ do
-      h1_ "AI usage"
-      p_ [class_ "muted"] "Claude Code and Antigravity sessions on every machine with a collector. Dollar figures are API list-price equivalents."
-      form
-      results
+  -- Always the full page: the form's hx-select="#results" picks out the part htmx swaps,
+  -- so a browser-cached response for a pushed /usage URL is never a bare fragment.
+  pure $ page "Usage" "Usage" $ do
+    h1_ "AI usage"
+    p_ [class_ "muted"] "Claude Code and Antigravity sessions on every machine with a collector. Dollar figures are API list-price equivalents."
+    form
+    results
   where
-    mfilter' p m = case m of Just v | p v -> Just v; _ -> Nothing
     fieldLabel = \case
       "window" -> "Period"; "tool" -> "Assistant"; "host" -> "Machine"; "project" -> "Project"
       "model" -> "Model"; "group" -> "Break down by"; "metric" -> "Measure"; x -> x
@@ -528,7 +519,7 @@ seriesColor i = "var(--series-" <> tshow (min 8 (i + 1)) <> ")"
 chartCard :: [Text] -> Text -> [Text] -> [(Text, Text, Double, Int)] -> Html ()
 chartCard hosts metric buckets pts = div_ [class_ "card chart"] $ do
   let val (_, _, c, t) = if metric == "cost" then c else fromIntegral t
-      seriesNames = hosts <> [ s | (_, s, _, _) <- pts, s `notElem` hosts ]
+      seriesNames = hosts <> nubOrd [ s | (_, s, _, _) <- pts, s `notElem` hosts ]
       byBucket = M.fromListWith (<>) [ (b, [(s, val p)]) | p@(b, s, _, _) <- pts ]
       stackOf b = [ (s, v) | s <- seriesNames, Just v <- [lookup s =<< (M.lookup b byBucket)] ]
       totals = [ sum (map snd (stackOf b)) | b <- buckets ]
@@ -662,9 +653,7 @@ projectsPage env now = do
   unassigned <- aggregate db emptyFilter { fProject = Just otherSlug } GCwd
   pure $ page "Projects" "Projects" $ do
     h1_ "Projects"
-    p_ [class_ "muted"] $ do
-      "Summaries and major updates from "; code_ "config/projects.json"
-      ". Dates and commits come from each machine's git report and the AI session log."
+    p_ [class_ "muted"] "What each project does and its major milestones. Dates and recent changes come from version history and AI sessions on each computer."
     forM_ (projectTimelines tz hosts allP reg) $ \(p, tl, rs) -> do
       let slug = pSlug p
       section_ [class_ "card project", id_ slug, attr "style" ("--pc:" <> projColor reg slug)] $ do
@@ -683,6 +672,9 @@ projectsPage env now = do
                 span_ (toHtml (if exact && now - secs < 7 * 86400 then ago now secs else fmtDay today (localDayUTC tz t)))
         p_ [class_ "summary"] (toHtml (if T.null (pSummary p) then pDescription p else pSummary p))
         unless (null (pLinks p)) $ p_ [class_ "links"] $ forM_ (pLinks p) $ \l -> a_ [href_ (lnUrl l)] (toHtml (lnLabel l))
+        unless (null (pTech p)) $ details_ [class_ "disc tech"] $ do
+          summary_ $ do "Built with "; span_ [class_ "n"] (toHtml (tshow (length (pTech p))))
+          div_ [class_ "chips"] $ forM_ (pTech p) (span_ [class_ "chip"] . toHtml)
         div_ [class_ "cols"] $ do
           div_ $ do
             h3_ "Major updates"
@@ -774,7 +766,7 @@ hostDetail Snapshot{..} = do
               td_ [class_ "num"] (toHtml (fmtBytes (omSize m)))
               td_ [class_ "num"] (toHtml (tshow (pct (omVram m) (omSize m)) <> "%"))
               td_ [class_ "num"] (toHtml (maybe "—" (commas . fromIntegral) (omContext m)))
-        details_ $ do
+        details_ [class_ "disc"] $ do
           summary_ (toHtml (tshow (length (olInstalled o)) <> " installed models · " <> fmtBytes (sum (map omSize (olInstalled o)))))
           ul_ [class_ "small mono cols3"] $ forM_ (sortOn omName (olInstalled o)) $ \m ->
             li_ (toHtml (omName m <> " (" <> fmtBytes (omSize m) <> ")"))

@@ -14,7 +14,7 @@ type Auth = Header "Authorization" Text
 
 type API =
        Get '[HTML] (Html ())
-  :<|> "usage" :> Header "HX-Request" Text :> Header "HX-History-Restore-Request" Text
+  :<|> "usage"
          :> QueryParam "tool" Text :> QueryParam "host" Text :> QueryParam "window" Text
          :> QueryParam "group" Text :> QueryParam "project" Text :> QueryParam "model" Text
          :> QueryParam "metric" Text :> Get '[HTML] (Html ())

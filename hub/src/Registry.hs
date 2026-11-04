@@ -40,6 +40,7 @@ data Project = Project
   , pStarted     :: !(Maybe Day) -- ^ when work began, if earlier than git or AI history shows
   , pUpdates     :: ![Update] -- ^ hand-curated major updates, any order
   , pColor       :: !(Maybe Int) -- ^ accent 1-8 (--series-N), 0 = neutral; Nothing = by position
+  , pTech        :: ![Text] -- ^ specific languages, frameworks and libraries, shown in a collapsed "Built with" list
   }
 
 data Update = Update { upDate :: !Day, upText :: !Text }
@@ -52,11 +53,10 @@ instance FromJSON Project where
     Project <$> o .: "slug" <*> o .: "name" <*> o .:? "description" .!= ""
             <*> o .:? "paths" .!= [] <*> o .:? "links" .!= [] <*> o .:? "models" .!= []
             <*> o .:? "summary" .!= "" <*> o .:? "started" <*> o .:? "updates" .!= []
-            <*> o .:? "color"
+            <*> o .:? "color" <*> o .:? "tech" .!= []
 
 data Registry = Registry
   { regProjects :: ![Project]
-  , regRaw      :: !Value -- ^ served verbatim to collectors
   , regHome     :: !Text  -- ^ a cwd equal to this is the "home" pseudo-project
   , regQuickLinks :: ![QuickLink]
   , regIndex    :: ![(Text, Text)] -- ^ (path, slug), longest path first
@@ -69,7 +69,6 @@ loadRegistry fp = eitherDecodeFileStrict fp >>= \case
     Error err -> fail ("projects: " <> err)
     Success (RegFile ps home ql) -> pure Registry
       { regProjects = ps
-      , regRaw = raw
       , regHome = T.dropWhileEnd (== '/') home
       , regQuickLinks = ql
       , regIndex = sortOn (Down . T.length . fst)

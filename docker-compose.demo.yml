@@ -13,6 +13,8 @@ services:
       - HUB_DB=/data/dev-hub.db
       - HUB_TOKENS=/app/demo/demo-tokens.json
       - HUB_HOSTS=workstation,server,laptop
+      # the seeder reaches the hub as dev-hub:8000; add names you browse to in .env
+      - HUB_ALLOWED_HOSTS=dev-hub,${HUB_ALLOWED_HOSTS:-}
       - TZ=${TZ:-UTC}
     volumes:
       - dev-hub-demo:/data

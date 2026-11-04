@@ -1,6 +1,8 @@
 module Config (Config(..), loadConfig, Tokens, loadTokens) where
 
 import Data.Aeson (eitherDecodeFileStrict)
+import Data.Char (isSpace)
+import Data.List (dropWhileEnd)
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -18,6 +20,7 @@ data Config = Config
   , cfgBind      :: [String]
   , cfgPort      :: Int
   , cfgHosts     :: [Text]   -- ^ display order of machines
+  , cfgAllowedHosts :: [Text] -- ^ Host names served besides IP literals and localhost (DNS-rebinding guard)
   }
 
 loadConfig :: IO Config
@@ -30,17 +33,22 @@ loadConfig = do
   bind   <- env "HUB_BIND" "127.0.0.1"
   port   <- env "HUB_PORT" "8000"
   hosts  <- env "HUB_HOSTS" "workstation"
+  allow  <- env "HUB_ALLOWED_HOSTS" ""
   portN  <- maybe (fail ("HUB_PORT is not a number: " <> port)) pure (readMaybe port)
   pure Config
     { cfgDb = db, cfgConfigDir = cdir, cfgTokens = toks, cfgStatic = static
     , cfgBind = splitComma bind
     , cfgPort = portN
-    , cfgHosts = map T.pack (splitComma hosts) }
+    , cfgHosts = map T.pack (splitComma hosts)
+    , cfgAllowedHosts = map (T.toLower . T.pack) (splitComma allow) }
 
+-- | "a, b,,c " -> ["a","b","c"]
 splitComma :: String -> [String]
 splitComma s = case break (== ',') s of
-  (a, [])     -> [a | not (null a)]
-  (a, _ : bs) -> [a | not (null a)] ++ splitComma bs
+  (a, [])     -> keep a
+  (a, _ : bs) -> keep a ++ splitComma bs
+  where
+    keep x = let t = dropWhileEnd isSpace (dropWhile isSpace x) in [t | not (null t)]
 
 type Tokens = M.Map Text Text
 

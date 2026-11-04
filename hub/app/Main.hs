@@ -5,21 +5,26 @@ import Control.Concurrent.Async (mapConcurrently_)
 import Control.Exception (SomeException, try)
 import Control.Monad (when)
 import Control.Monad.IO.Class (liftIO)
-import Data.Aeson (Result(..), Value, fromJSON)
+import Data.Aeson (Result(..), Value, fromJSON, object, (.=))
+import Data.Char (isDigit)
 import qualified Data.ByteString.Lazy.Char8 as BLC
 import qualified Data.Map.Strict as M
 import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Data.Time.Zones (loadLocalTZ)
 import Lucid (Html)
+import Network.HTTP.Types (hContentType, mkStatus)
+import Network.Wai (Middleware, rawPathInfo, requestHeaderHost, responseLBS)
 import Network.Wai.Application.Static (defaultWebAppSettings)
 import Network.Wai.Handler.Warp
 import Servant
 import System.FilePath ((</>))
 import WaiAppStatic.Types (MaxAge(..), StaticSettings(..))
-import System.Exit (die)
+import System.Environment (getArgs)
+import System.Exit (die, exitSuccess)
 import System.IO (BufferMode(..), hPutStrLn, hSetBuffering, stderr, stdout)
 
 import Api
@@ -37,6 +42,11 @@ main = do
   when (null (cfgBind cfg)) $ die "dev-hub: HUB_BIND is empty; nothing to listen on"
   pr  <- loadPricing (cfgConfigDir cfg </> "pricing.json")
   reg <- loadRegistry (cfgConfigDir cfg </> "projects.json")
+  -- `dev-hub --check-config` validates pricing.json and projects.json, then exits
+  args <- getArgs
+  when ("--check-config" `elem` args) $ do
+    putStrLn ("config ok: " <> show (length (regProjects reg)) <> " projects")
+    exitSuccess
   tok <- loadTokens (cfgTokens cfg)
   db  <- openDb (cfgDb cfg)
   tz  <- loadLocalTZ
@@ -44,7 +54,7 @@ main = do
   putStrLn ("dev-hub: repriced " <> show n <> " events; " <> show (length (regProjects reg))
             <> " projects; listening on " <> show (cfgBind cfg) <> ":" <> show (cfgPort cfg))
   let env = Env cfg db pr reg tok tz
-      app = serve api (server env)
+      app = hostGuard (cfgAllowedHosts cfg) (serve api (server env))
       -- Each address binds independently: one that isn't up yet (e.g. a VPN IP
       -- at boot) is retried without taking the other listeners down.
       runOne h = do
@@ -60,10 +70,29 @@ main = do
 now :: IO Int
 now = floor <$> getPOSIXTime
 
+-- | DNS-rebinding guard. A page that rebinds its own name to this address still sends
+--   its own name as Host, so only IP literals, localhost and HUB_ALLOWED_HOSTS are
+--   served (421 otherwise). /healthz is exempt so health checks need no Host.
+hostGuard :: [Text] -> Middleware
+hostGuard allowed app req respond
+  | rawPathInfo req == "/healthz" || maybe False ok (requestHeaderHost req) = app req respond
+  | otherwise = respond $ responseLBS (mkStatus 421 "Misdirected Request")
+      [(hContentType, "text/plain; charset=utf-8")] "Unknown Host. Add it to HUB_ALLOWED_HOSTS.\n"
+  where
+    ok raw = let n = hostName (T.toLower (TE.decodeLatin1 raw))
+             in "[" `T.isPrefixOf` n || isIPv4 n || n == "localhost" || n `elem` allowed
+    -- "[::1]:8000" -> "[::1]"; "hub.example.:80" -> "hub.example"
+    hostName h
+      | "[" `T.isPrefixOf` h = T.takeWhile (/= ']') h <> "]"
+      | otherwise = T.dropWhileEnd (== '.') (T.takeWhile (/= ':') h)
+    isIPv4 n = case T.splitOn "." n of
+      ps@[_, _, _, _] -> all (\p -> not (T.null p) && T.length p <= 3 && T.all isDigit p) ps
+      _ -> False
+
 server :: Env -> Server API
 server env =
        html (overviewPage env =<< now)
-  :<|> (\hxReq hxHist t h w g p m mt -> html (now >>= \n -> usagePage env n (UsageQuery hxReq hxHist t h w g p m mt)))
+  :<|> (\t h w g p m mt -> html (now >>= \n -> usagePage env n (UsageQuery t h w g p m mt)))
   :<|> html (projectsPage env =<< now)
   :<|> html (hostsPage env =<< now)
   :<|> html (pricingPage env)
@@ -84,6 +113,8 @@ server env =
     ingestUsage hdr batch = do
       h <- hostFor hdr
       if h /= ubHost batch then throwError err403 { errBody = "token is not for this host" } else do
+        when (ubSkipped batch > 0) $ liftIO $ putStrLn
+          ("ingest " <> T.unpack h <> "/" <> T.unpack (ubTool batch) <> ": skipped " <> show (ubSkipped batch) <> " malformed events")
         n <- liftIO (now >>= \t -> upsertUsage (envDb env) (envPricing env) (envReg env) t batch)
         pure (IngestResult n)
 
@@ -99,7 +130,11 @@ server env =
 
     registry hdr = do
       _ <- hostFor hdr
-      pure (regRaw (envReg env))
+      -- collectors only need each project's slug and paths, not the display text
+      let reg = envReg env
+      pure $ object
+        [ "home" .= regHome reg
+        , "projects" .= [ object ["slug" .= pSlug p, "paths" .= pPaths p] | p <- regProjects reg ] ]
 
 -- | /static with max-age=0 and content-hash ETags: browsers revalidate on every
 --   load (a 304 when unchanged), so CSS/JS edits show up at once. No listings.

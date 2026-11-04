@@ -16,6 +16,8 @@ services:
       - HUB_TOKENS=/app/config/tokens.json
       - HUB_STATIC=/app/static
       - HUB_HOSTS=workstation
+      # host names you browse to, besides IP addresses and localhost (blocks DNS rebinding)
+      # - HUB_ALLOWED_HOSTS=dev-hub.example.lan
       # day buckets and "Today" use this zone; set e.g. TZ=America/Chicago in .env
       - TZ=${TZ:-UTC}
     volumes:

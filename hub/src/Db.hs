@@ -4,7 +4,7 @@ module Db
   ( Db, openDb, withConn
   , upsertUsage, reprice
   , saveSnapshot, loadSnapshots, lastIngest
-  , Filter(..), emptyFilter, Agg(..), aggregate, seriesBy, distinctValues, unpricedModels
+  , Filter(..), emptyFilter, Agg(..), sumAggs, aggregate, seriesBy, distinctValues, unpricedModels
   , GroupBy(..), groupExpr
   ) where
 
@@ -12,6 +12,7 @@ import Control.Concurrent.MVar
 import Control.Monad (unless, when)
 import qualified Data.ByteString.Lazy as BL
 import Data.Aeson (Value, encode)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -179,6 +180,19 @@ data Agg = Agg
   , aProjects   :: Text -- ^ comma-joined distinct project slugs
   , aHosts      :: Text
   }
+
+-- | Combine rows of one window into its total. Exact only when the rows split sessions
+--   disjointly (e.g. by host: a session belongs to one host); empty input -> Nothing.
+sumAggs :: [Agg] -> Maybe Agg
+sumAggs [] = Nothing
+sumAggs as = Just Agg
+  { aKey = "", aSessions = s aSessions, aCalls = s aCalls, aInput = s aInput, aOutput = s aOutput
+  , aCacheRead = s aCacheRead, aCacheWrite = s aCacheWrite, aCost = sum (map aCost as)
+  , aFirst = minimum (map aFirst as), aLast = maximum (map aLast as)
+  , aModels = u aModels, aProjects = u aProjects, aHosts = u aHosts }
+  where
+    s f = sum (map f as)
+    u f = T.intercalate "," (nubOrd (filter (not . T.null) (concatMap (T.splitOn "," . f) as)))
 
 instance FromRow Agg where
   fromRow = Agg <$> field <*> field <*> field <*> field <*> field <*> field <*> field

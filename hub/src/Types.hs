@@ -46,11 +46,14 @@ data UsageBatch = UsageBatch
   { ubHost   :: !Text
   , ubTool   :: !Text -- ^ "claude" | "agy"
   , ubEvents :: ![UsageEvent]
+  , ubSkipped :: !Int -- ^ events that failed to parse; dropped so one bad line can't block the batch
   }
 
 instance FromJSON UsageBatch where
-  parseJSON = withObject "UsageBatch" $ \o ->
-    UsageBatch <$> o .: "host" <*> o .: "tool" <*> o .:? "events" .!= []
+  parseJSON = withObject "UsageBatch" $ \o -> do
+    parsed <- map fromJSON <$> (o .:? "events" .!= ([] :: [Value]))
+    UsageBatch <$> o .: "host" <*> o .: "tool"
+      <*> pure [ e | Success e <- parsed ] <*> pure (length [ () | Error _ <- parsed ])
 
 newtype IngestResult = IngestResult Int
 

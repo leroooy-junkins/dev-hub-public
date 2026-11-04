@@ -1,7 +1,8 @@
 // Hover tooltip for any element carrying data-tip (chart bars).
 (() => {
   const tip = () => document.getElementById("tip");
-  document.addEventListener("pointermove", (e) => {
+  const hide = () => { const t = tip(); if (t) t.hidden = true; };
+  const show = (e) => {
     const el = e.target.closest && e.target.closest("[data-tip]");
     const t = tip();
     if (!t) return;
@@ -15,6 +16,11 @@
     if (y < 8) y = e.clientY + pad;
     t.style.left = x + "px";
     t.style.top = y + "px";
-  });
-  document.addEventListener("pointerleave", () => { const t = tip(); if (t) t.hidden = true; });
+  };
+  // mouse: follow the pointer; touch and pen have no hover, so a tap shows (or hides) the tip
+  document.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") show(e); });
+  document.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") show(e); });
+  document.documentElement.addEventListener("pointerleave", hide);
+  // the tip is position:fixed, so any scroll (page or inner .scroll box) would strand it
+  window.addEventListener("scroll", hide, { capture: true, passive: true });
 })();
