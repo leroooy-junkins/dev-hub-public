@@ -1,17 +1,57 @@
 # Dev Hub
 
-**Dev Hub** is a self-hosted developer environment dashboard and telemetry hub. It provides visibility into local AI assistant usage (Claude Code, Antigravity), developer project status, host machine health, and local LLM runtime state (Ollama, Open WebUI).
+AI-assisted work spreads fast: a session on one project, another on a different machine, a third in a different assistant, and the context that ties it together lives only in your head. **Dev Hub** is a self-hosted dashboard, written in **Haskell**, that keeps that context in one place: for each project, what it is, where it stands, what changed last, which machines and models worked on it, and what the AI work cost. Coming back to a project takes a glance instead of an excavation.
 
-Built with **Haskell (Servant + Lucid)**, **htmx**, and **SQLite (WAL mode)**, Dev Hub is designed for minimal resource overhead, responsive page loads with server-side rendering, and straightforward modular deployment.
+---
+
+## Why
+
+- **Resume without re-reading history.** Every project shows when it started, when it was last touched, its latest update, and a short summary.
+- **Nothing drifts off untracked.** Sessions are attributed to projects automatically by working directory; any directory that matches no project is listed so you can claim it.
+- **Half-finished work stays visible.** Git state sits next to AI activity: uncommitted changes, unpushed commits, open branches, repos with no remote.
+- **See who did what.** Usage breaks down by machine, model, assistant, project, and session, with spend estimated at API list prices.
+- **Short sessions, long memory.** Keep each AI session small and scoped; the running record lives in the hub, not in any single chat.
 
 ---
 
 ## Features
 
-- **AI Usage Tracking & API Pricing Equivalent**: Tracks token metrics (prompt, completion, cache reads, cache writes, thinking tokens) from tools like Claude Code and Antigravity, estimating costs at published API list prices.
-- **Project Registry & Git Tracking**: Maps local session activity to defined projects via longest-path matching. Aggregates recent git commits, branches, unmerged changes, and dirty states.
-- **Host Health & Local LLM Monitoring**: Periodically receives lightweight host snapshots including load averages, RAM/disk usage, CPU temperatures, running Docker containers, and active Ollama models (VRAM usage, context size, loaded weights).
-- **Lightweight Architecture**: No bloated Node.js toolchains or heavy client-side UI libraries. Uses server-rendered HTML via Lucid and targeted dynamic updates via htmx.
+- **Project Registry & Git Tracking**: One card per project with summary, links, a major-updates timeline, started/updated dates, recent commits, and per-repo branch and dirty state. Session activity is mapped to projects via longest-path matching.
+- **AI Usage Tracking & API Pricing Equivalent**: Tracks token metrics (prompt, completion, cache reads, cache writes, thinking tokens) from Claude Code and Antigravity, estimating costs at published API list prices.
+- **Host Health & Local LLM Monitoring**: Lightweight host snapshots including load averages, RAM/disk usage, CPU temperatures, running Docker containers, and loaded Ollama models (VRAM usage, context size).
+- **Lightweight Architecture**: No Node.js toolchain or heavy client-side UI libraries. Server-rendered HTML via Lucid, targeted dynamic updates via htmx.
+
+---
+
+## Architecture
+
+```
+ each machine                                   hub host
+ ────────────                                   ────────
+ Claude Code / Antigravity logs                 Haskell hub (Warp + Servant)
+   + host, Docker, Ollama, git state              ├─ ingest: auth → price → attribute
+        │                                         ├─ pages:  Lucid HTML + htmx
+ dev_hub_collect.py (systemd user timer) ──POST──▶│
+        stdlib Python, every 5 min    bearer token └─ SQLite (WAL)
+```
+
+- **Haskell hub (`hub/`)**: GHC 9.6+ / Cabal. Servant defines the API at the type level and runs on Warp; Lucid renders type-safe HTML on the server; htmx handles partial page swaps. No frontend build step.
+- **Storage**: SQLite in WAL mode behind a single `MVar Connection`. Writes arrive as periodic batches, so serializing access avoids lock contention and keeps memory under ~20 MB.
+- **Attribution**: `Registry.hs` maps each session's working directory to the project with the longest matching path.
+- **Pricing**: `Pricing.hs` resolves model IDs by longest prefix against `config/pricing.json`. Raw token counts are stored, so changing prices reprices history on restart.
+- **Ingest**: Idempotent. Usage events are keyed by `(host, tool, id)`; snapshots are upserted per host. Browser routes are read-only; only authenticated collectors write.
+
+| Module | Role |
+|---|---|
+| `hub/app/Main.hs` | Entry point: config, DB init, startup repricing, handlers, Warp listeners |
+| `hub/src/Api.hs` | Type-level Servant API definition |
+| `hub/src/Db.hs` | Schema, transactions, aggregation queries |
+| `hub/src/Pages.hs` | Overview, Usage, Projects, Hosts, Pricing pages |
+| `hub/src/Registry.hs` | Project registry and path attribution |
+| `hub/src/Pricing.hs` | Model price resolution and cost multipliers |
+| `hub/src/Types.hs` | Domain types and permissive JSON decoders |
+
+Full detail, including extension guides, is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 
