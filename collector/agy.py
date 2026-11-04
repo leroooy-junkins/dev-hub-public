@@ -109,6 +109,10 @@ def _packed(b: bytes) -> list[int]:
     return out
 
 
+# Malformed protobuf / out-of-range timestamps: skip the record, not the run.
+_BAD = (ValueError, IndexError, OverflowError, OSError)
+
+
 def _ts(d: dict) -> str | None:
     """Timestamp message {1: seconds, 2: nanos} -> ISO-8601 UTC with ms and Z."""
     sec = _int(d, 1)
@@ -209,13 +213,13 @@ def _conversation(db: pathlib.Path, app: str, ws_fallback: dict[str, str]) -> li
     for idx, blob in steps:
         try:
             m = _fields(blob)
-        except (ValueError, IndexError):
-            continue
-        ts = _ts(_msg(m, 7)) or _ts(_msg(m, 8)) or _ts(_msg(m, 1))
-        if not ts:
+            ts = _ts(_msg(m, 7)) or _ts(_msg(m, 8)) or _ts(_msg(m, 1))
+            if not ts:
+                continue
+            rid = _str(_msg(m, 9), 11)
+        except _BAD:
             continue
         by_step[idx] = ts
-        rid = _str(_msg(m, 9), 11)
         if rid:
             by_resp[rid] = ts
 
@@ -225,7 +229,7 @@ def _conversation(db: pathlib.Path, app: str, ws_fallback: dict[str, str]) -> li
             top = _fields(blob)
             req = _msg(top, 1)
             u = _msg(req, 17, 2)
-        except (ValueError, IndexError):
+        except _BAD:
             continue
         if not any(k in u for k in (2, 3, 5, 10)):
             continue  # failed call (429/503/network) - no tokens billed/recorded
@@ -233,7 +237,10 @@ def _conversation(db: pathlib.Path, app: str, ws_fallback: dict[str, str]) -> li
         output = _int(u, 3) or thinking + _int(u, 10)
         ts = by_resp.get(_str(u, 11) or "")
         if not ts and top.get(2) and isinstance(top[2][0], (bytes, bytearray)):
-            ts = next((by_step[s] for s in _packed(top[2][0]) if s in by_step), None)
+            try:
+                ts = next((by_step[s] for s in _packed(top[2][0]) if s in by_step), None)
+            except _BAD:
+                ts = None
         events.append({
             "id": f"{session}:{gidx}",
             "session": session,
