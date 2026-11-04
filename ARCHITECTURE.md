@@ -54,13 +54,14 @@ The hub serves plain HTTP. For TLS, put it behind a reverse proxy or reach it ov
 ## 2. Core Design Principles
 
 1. **Server-Side Rendered & Dependency-Light**:
-   - Pages are rendered with **Lucid** (type-safe HTML). **htmx** swaps the results table in place when the Usage page filters change; other pages are full page loads.
+   - Pages are rendered with **Lucid** (type-safe HTML). When a Usage filter changes, **htmx** fetches the full page for the new URL and swaps in only `#results` (`hx-select`), so every URL, cached or not, is a complete page. Other pages are plain page loads.
    - No frontend build tooling, bundlers or client-side UI framework. Static assets are `app.css`, `app.js`, `htmx.min.js` and `favicon.svg`.
 2. **Read-Only Browser Surface**:
-   - All browser routes (`/`, `/usage`, `/projects`, `/hosts`, `/pricing`, `/healthz`, `/static`) are unauthenticated GET requests that never write.
+   - All browser routes (`/`, `/usage`, `/projects`, `/hosts`, `/pricing`, `/healthz`, `/static`) are unauthenticated GET requests that never write. They are served only to allowed `Host` names (see [Security](#7-security)).
    - Writes happen only through authenticated collector posts to `/api/v1/usage` and `/api/v1/snapshot`.
 3. **Idempotent Ingestion**:
    - Usage events are keyed by `(host, tool, id)`. A re-sent event replaces the stored row (later transcript lines for the same message carry final token counts).
+   - A usage event that fails to parse is skipped and logged; the rest of its batch is still stored, so one bad line can't stall a collector.
    - Host snapshots replace the previous snapshot per host (`ON CONFLICT(host) DO UPDATE`).
 4. **Retroactive Repricing and Attribution**:
    - Raw token counts are stored alongside the computed USD cost and project. On startup, every event is repriced and re-attributed, so edits to `config/pricing.json` or `config/projects.json` apply to history after a restart. Only rows whose values change are rewritten.
@@ -72,7 +73,7 @@ The hub serves plain HTTP. For TLS, put it behind a reverse proxy or reach it ov
 ## 3. Haskell Subsystem (`hub/`)
 
 ### File Map
-- [`hub/app/Main.hs`](hub/app/Main.hs): Entry point. Loads configuration, opens the database, runs startup repricing, wires handlers, and starts one Warp listener per bind address (each retried independently every 5 s on failure).
+- [`hub/app/Main.hs`](hub/app/Main.hs): Entry point. Loads configuration (`--check-config` validates it and exits), opens the database, runs startup repricing, wires handlers, wraps them in the `Host` guard, and starts one Warp listener per bind address (each retried independently every 5 s on failure).
 - [`hub/src/Api.hs`](hub/src/Api.hs): Type-level Servant API definition.
 - [`hub/src/Config.hs`](hub/src/Config.hs): Environment variable parsing with defaults, and tokens file loading.
 - [`hub/src/Db.hs`](hub/src/Db.hs): SQLite schema, transactions, ingest upserts, repricing and aggregation queries.
@@ -134,14 +135,14 @@ Costs use API list prices in USD per 1M tokens from `config/pricing.json`.
 2. **Antigravity (`collector/agy.py`)**:
    - Reads conversation SQLite databases under `~/.gemini/antigravity-cli/conversations/` (CLI) and `~/.gemini/antigravity/conversations/` (IDE), opened read-only (`immutable=1` when no WAL sidecar files are present). Nothing under `~/.gemini` is written.
    - Decodes token usage and model IDs from the stored protobuf payloads without `.proto` files.
-   - All conversations are re-read each run; `push_usage` sends only events whose content digest changed since the last run.
+   - Only conversations whose database changed are parsed. The collector state keeps each database's size and modification time (including its WAL sidecars) and workspace, keyed by a parser version, and is saved only after the push succeeds. `push_usage` then sends only events whose content digest changed.
 3. **Host snapshot (`collector/dev_hub_collect.py`)**:
-   - `/proc/loadavg`, `/proc/meminfo`, `/proc/uptime` and `statvfs` on configured mounts for load, memory, uptime and disk usage.
+   - `/proc/loadavg`, `/proc/meminfo`, `/proc/uptime` and `statvfs` on configured mounts for load, memory, uptime and disk usage. Disk totals exclude root-reserved blocks, matching `df`.
    - `/sys/class/thermal` or `/sys/class/hwmon` for CPU temperature.
    - `docker ps -a` for all containers with state and health (only when `docker` is enabled in the collector config).
    - Ollama `/api/ps` (loaded models, VRAM, context length) and `/api/tags` (installed models).
    - HTTP checks for configured `services`.
-   - Fetches the project registry from `/api/v1/registry` and runs git queries for each project path present on the machine (branch, changed files, ahead/behind upstream, remote, unmerged branches, recent commits).
+   - Fetches the project slugs and paths from `/api/v1/registry` and runs git queries for each project path present on the machine (branch, changed files, ahead/behind upstream, remote, unmerged branches, recent commits by author date).
    - A failure in one section is recorded in the snapshot's `errors` list instead of aborting the run.
 
 ### Demo Seeder (`demo/seed.py`)
@@ -149,12 +150,31 @@ Posts fictional usage events and host snapshots through the same `/api/v1/*` end
 
 ---
 
-## 5. How to Extend
+## 5. API
+
+| Endpoint | Method | Auth | Description |
+|---|---|---|---|
+| `/` | `GET` | None | Overview: alerts, quick links, machines, AI usage, projects |
+| `/usage` | `GET` | None | AI usage tables and time series; query params `tool`, `host`, `window`, `group`, `project`, `model`, `metric` |
+| `/projects` | `GET` | None | Project cards, git state and unassigned working directories |
+| `/hosts` | `GET` | None | Host metrics, services, containers and Ollama models |
+| `/pricing` | `GET` | None | Configured pricing table and unpriced models |
+| `/static/*` | `GET` | None | Static assets |
+| `/healthz` | `GET` | None | Health check; returns plain-text `ok` (exempt from the `Host` guard) |
+| `/api/v1/usage` | `POST` | Bearer | Ingests a batch of AI usage events |
+| `/api/v1/snapshot` | `POST` | Bearer | Ingests a host snapshot (system, services, containers, Ollama, git repos) |
+| `/api/v1/registry` | `GET` | Bearer | Project slugs and paths for collectors: `{"home", "projects": [{"slug", "paths"}]}` |
+
+---
+
+## 6. How to Extend
+
+Routes are Servant types in `hub/src/Api.hs`, and their handlers live in `hub/app/Main.hs` in the same order. Pages are Lucid functions in `hub/src/Pages.hs`. All database access goes through `withConn` in `hub/src/Db.hs`.
 
 ### Adding a New AI Assistant Parser
 To add support for a new tool (e.g. `toolx`):
 
-1. **Create the parser**: Add `collector/toolx.py` with a `collect` function that returns events in the usage schema. The existing parsers differ: `claude.collect(home, offsets)` returns `(events, offsets)` for incremental reads, while `agy.collect(home)` returns all events and relies on digest dedup.
+1. **Create the parser**: Add `collector/toolx.py` with a `collect` function that returns events in the usage schema. Both existing parsers read incrementally and hand back state to store after a successful push: `claude.collect(home, offsets)` returns `(events, offsets)` (file offsets), and `agy.collect(home, cache)` returns `(events, cache, parsed)` (per-database signatures). A stateless parser that returns everything also works, because `push_usage` deduplicates by digest.
    ```python
    def collect(home: pathlib.Path) -> list[dict]:
        # {"id": str, "session": str, "ts": ISO8601, "model": str, "project": cwd,
@@ -184,10 +204,12 @@ To add support for a new tool (e.g. `toolx`):
 
 ---
 
-## 6. Security
+## 7. Security
 
 - **Token authentication**: The ingest endpoints and `/api/v1/registry` require `Authorization: Bearer <token>`, checked against `tokens.json`. Unknown or missing tokens get HTTP 401.
 - **Host binding**: Each token maps to one host. An ingest payload whose `host` differs from the token's host is rejected with HTTP 403.
 - **Unauthenticated pages**: Browser pages have no login. The hub binds to `127.0.0.1` by default; set `HUB_BIND` only to addresses on trusted networks.
+- **DNS rebinding**: A malicious page can point its own host name at the hub's address and then read pages as a same-origin client. Requests are served only when `Host` is an IP literal, `localhost` or a name in `HUB_ALLOWED_HOSTS`; anything else gets HTTP 421. `/healthz` is exempt so health checks need no `Host`.
+- **Minimal registry**: `/api/v1/registry` returns only project slugs and paths, not the display text.
 - **No inbound ports on collectors**: Collectors only make outbound requests to the hub.
 - **Declarative config**: `pricing.json`, `projects.json` and `tokens.json` are plain JSON; nothing in them is executed.
