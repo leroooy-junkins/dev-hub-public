@@ -42,7 +42,7 @@ To run it without Docker, start the hub from `hub/` with `HUB_TOKENS=../demo/dem
 
 ```bash
 cp config/tokens.json.example config/tokens.json   # map tokens to host names
-docker compose up -d
+docker compose up -d --build
 ```
 
 Set `HUB_HOSTS` in `docker-compose.yml` to the same host names. `./config` is mounted read-only and the database lives in the `dev-hub-data` volume. Set `TZ` (e.g. in `.env`) so day buckets and "Today" use your time zone; the default is UTC.
@@ -154,7 +154,7 @@ Create `~/.config/dev-hub/collector.json`:
 - `host` must match the host name the token maps to in `tokens.json`.
 - `mounts` lists the filesystems to report disk usage for (default `["/"]`).
 - `docker` (default `false`) reads containers with `docker ps -a`.
-- `services` are HTTP health checks.
+- `services` are health checks: HTTP (`url`, optional `accept_4xx`), TCP (`tcp`, `"host:port"`), or systemd unit (`systemd`, optional `user: true`).
 - `ollama` sets the Ollama API URL (default `http://127.0.0.1:11434`).
 
 Then install it as a systemd user timer:

@@ -18,7 +18,8 @@ services:
       - TZ=${TZ:-UTC}
     volumes:
       - dev-hub-demo:/data
-      - ./config:/app/config:ro
+      - ./config/pricing.json:/app/config/pricing.json:ro
+      - ./config/projects.json:/app/config/projects.json:ro
       - ./demo/demo-tokens.json:/app/demo/demo-tokens.json:ro
 
   seeder:

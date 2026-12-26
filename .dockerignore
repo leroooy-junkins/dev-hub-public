@@ -9,3 +9,10 @@ __pycache__
 tokens.json
 config/tokens.json
 .env
+.env.*
+*.env
+*.pem
+*.key
+.claude
+docs
+demo

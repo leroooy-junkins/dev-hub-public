@@ -13,7 +13,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -I $dst/dev_hub_collect.py
+ExecStart=/usr/bin/python3 -I "$dst/dev_hub_collect.py"
+TimeoutStartSec=4min
 Nice=10
 UNIT
 cat > ~/.config/systemd/user/dev-hub-collect.timer <<UNIT
@@ -29,5 +30,9 @@ RandomizedDelaySec=20
 WantedBy=timers.target
 UNIT
 systemctl --user daemon-reload
-[ -f ~/.config/dev-hub/collector.json ] || echo "missing ~/.config/dev-hub/collector.json" >&2
+if [ -f ~/.config/dev-hub/collector.json ]; then
+  chmod 600 ~/.config/dev-hub/collector.json
+else
+  echo "missing ~/.config/dev-hub/collector.json" >&2
+fi
 echo "enable with: systemctl --user enable --now dev-hub-collect.timer"

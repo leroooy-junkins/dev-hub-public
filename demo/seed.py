@@ -42,16 +42,20 @@ UTC = dt.timezone.utc
 GiB = 1024 ** 3
 
 
-def D(s: str) -> dt.date:
-    return dt.date.fromisoformat(s)
+BASE_DAY = dt.datetime.now(UTC).date()
+
+
+def D(days_ago: int) -> dt.date:
+    return BASE_DAY - dt.timedelta(days=days_ago)
 
 
 # --------------------------------------------------------------------------- world
 # Matches config/projects.json. end=None means still active.
+# Dates are anchored relative to BASE_DAY so the 150-day demo window stays fresh.
 
 PROJECTS = {
     "dev-hub": dict(
-        path=f"{HOME}/code/dev-hub", start=D("2026-10-05"), end=None, weight=5,
+        path=f"{HOME}/code/dev-hub", start=D(30), end=None, weight=5,
         hosts={"workstation", "laptop"}, remote="https://git.example.com/dev/dev-hub.git",
         unmerged=["feature/demo-seeder"],
         msgs=["Add per-machine usage breakdown", "Stack usage chart by machine", "Collector: report git ahead/behind",
@@ -59,9 +63,9 @@ PROJECTS = {
               "Overview: 14-day sparkline per assistant", "Retroactive repricing on startup", "Add composite usage indexes",
               "Projects: merge curated updates with git history", "Tolerate unknown snapshot fields", "Quick links with container status",
               "Usage filters push URL state", "Tighten mobile layout", "Collector: age out sent ids", "Show unassigned working directories",
-              "Add htmx fragment responses for /usage", "Bump collector to 0.2.3", "Dark mode chart colors", "README: collector setup"]),
+              "Add htmx fragment responses for /usage", "Bump collector to 0.2.4", "Dark mode chart colors", "README: collector setup"]),
     "ledger": dict(
-        path=f"{HOME}/code/ledger", start=D("2026-06-10"), end=None, weight=4,
+        path=f"{HOME}/code/ledger", start=D(147), end=None, weight=4,
         hosts={"workstation", "laptop"}, remote="https://git.example.com/dev/ledger.git",
         unmerged=["feature/csv-import", "fix/rounding-mode"],
         msgs=["Budget envelopes: rollover at month end", "CSV import: detect date formats", "Add recurring transaction rules",
@@ -70,26 +74,26 @@ PROJECTS = {
               "E2E tests for import flow", "Dark mode for reports", "Currency conversion via daily rates", "Tag autocomplete",
               "Fix timezone drift in scheduled jobs", "Bulk recategorize", "Docker compose for local dev", "Net worth snapshot job"]),
     "rag-notes": dict(
-        path=f"{HOME}/code/rag-notes", start=D("2026-08-25"), end=None, weight=3,
+        path=f"{HOME}/code/rag-notes", start=D(71), end=None, weight=3,
         hosts={"workstation"}, remote=None, unmerged=[],
         msgs=["Chunk markdown by heading", "Switch embeddings to nomic-embed-text", "Hybrid BM25 + vector search",
               "Watch notes dir and re-index changes", "Cite source notes in answers", "Eval set: 60 questions",
               "Rerank top-20 with local model", "Store vectors in sqlite-vec", "Prompt: answer only from context",
               "CLI: ask with --since filter", "Fix duplicate chunks after rename", "Open WebUI tool integration"]),
     "infra": dict(
-        path=f"{HOME}/code/infra", start=D("2026-05-01"), end=None, weight=1,
+        path=f"{HOME}/code/infra", start=D(187), end=None, weight=1,
         hosts={"workstation", "server"}, remote="https://git.example.com/dev/infra.git", unmerged=[],
         msgs=["traefik: add gitea route", "Backups: restic forget policy", "Grafana: node exporter dashboard",
               "Pin image versions", "Add uptime-kuma", "Postgres: nightly dump", "n8n: move to compose profile",
               "Renovate config", "minio: lifecycle rule for old artifacts", "Rotate act_runner token"]),
     "ember": dict(
-        path=f"{HOME}/code/ember", start=D("2026-07-01"), end=D("2026-09-30"), weight=2,
+        path=f"{HOME}/code/ember", start=D(126), end=D(35), weight=2,
         hosts={"workstation", "laptop"}, remote="https://git.example.com/dev/ember.git", unmerged=["wip/lighting"],
         msgs=["Field of view with shadowcasting", "Procedural cave generation", "Inventory and item stacking",
               "Save games with serde", "A* pathing for monsters", "Status effects", "Message log scrollback",
               "Dungeon depth scaling", "Fix off-by-one in map edges", "Ranged attacks and targeting"]),
     "minilang": dict(
-        path=f"{HOME}/code/minilang", start=D("2026-05-04"), end=D("2026-08-20"), weight=3,
+        path=f"{HOME}/code/minilang", start=D(184), end=D(76), weight=3,
         hosts={"workstation", "laptop"}, remote="https://git.example.com/dev/minilang.git", unmerged=[],
         msgs=["Pratt parser for expressions", "Type checker: let polymorphism", "Bytecode VM with stack frames",
               "Closures and upvalues", "Constant folding pass", "Error messages with source spans",
@@ -163,15 +167,15 @@ def cwd_for(rng: random.Random, host: str, slug: str) -> str:
 
 
 def claude_models(day: dt.date) -> tuple[dict, str]:
-    if day >= D("2026-09-15"):
+    if day >= D(50):
         return {"claude-opus-5-5": 0.65, "claude-sonnet-5-5": 0.35}, "claude-haiku-5-5"
     return {"claude-opus-5": 0.55, "claude-sonnet-5": 0.45}, "claude-haiku-4-5"
 
 
 def agy_models(day: dt.date) -> dict:
-    flash = "gemini-3.8-flash" if day >= D("2026-10-01") else "gemini-3.7-flash"
+    flash = "gemini-3.8-flash" if day >= D(34) else "gemini-3.7-flash"
     m = {flash: 0.5, "gemini-3.1-pro": 0.25, "claude-sonnet-5-5-high": 0.15, "gemini-pro-default": 0.1}
-    if day >= D("2026-10-20"):
+    if day >= D(15):
         m["gemini-4-argon"] = 0.15
     return m
 
@@ -190,7 +194,7 @@ def make_session(rng: random.Random, host: str, tool: str, slug: str, start: flo
         mains, haiku = claude_models(day)
         main = weighted(rng, mains)
         fast = main == "claude-opus-5-5" and rng.random() < 0.08
-        one_hour = day >= D("2026-09-15")
+        one_hour = day >= D(50)
         n, ctx = rng.randint(14, 150), rng.randint(14000, 26000)
         for i in range(n):
             if rng.random() < 0.13:  # background / subagent call on the small model
@@ -227,12 +231,14 @@ def make_session(rng: random.Random, host: str, tool: str, slug: str, start: flo
                 commits=commits, dirty=rng.randint(1, 7), app="agy-ide" if host == "laptop" else "agy-cli")
 
 
-@functools.lru_cache(maxsize=None)
+@functools.lru_cache(maxsize=1024)
 def day_sessions(host: str, day: dt.date) -> tuple:
     rng = random.Random(f"{host}|{day.isoformat()}")
     if rng.random() < 0.06:  # a day off
         return ()
     weights = project_weights(host, day)
+    if not weights:
+        return ()
     out = []
     for _ in range(poisson(rng, rate_for(host, day))):
         tool = weighted(rng, HOSTS[host]["tools"])
@@ -242,16 +248,29 @@ def day_sessions(host: str, day: dt.date) -> tuple:
     return tuple(out)
 
 
-@functools.lru_cache(maxsize=None)
-def live_session(seed: int, k: int) -> dict:
-    """The k-th session of the live stream started at `seed` (epoch)."""
-    prev_end = seed - 35 * 60 if k == 0 else live_session(seed, k - 1)["end"]
-    rng = random.Random(f"live|{seed}|{k}")
-    start = prev_end + (0 if k == 0 else rng.uniform(8, 35) * 60)
-    day = dt.datetime.fromtimestamp(start, UTC).date()
-    w = {s: v for s, v in project_weights("workstation", day).items() if s in PROJECTS and v >= 1}
-    return make_session(rng, "workstation", "claude" if rng.random() < 0.75 else "agy",
-                        weighted(rng, w), start, day, pace=2.2)
+_LIVE_CACHE: dict[int, list[dict]] = {}
+_LIVE_MAX_KEEP = 512
+
+
+def live_sessions_until(seed: int, now: float) -> list[dict]:
+    """Iteratively generate live sessions started at `seed` up to `now` (bounded memory)."""
+    buf = _LIVE_CACHE.setdefault(seed, [])
+    while True:
+        k = len(buf)
+        prev_end = seed - 35 * 60 if k == 0 else buf[-1]["end"]
+        rng = random.Random(f"live|{seed}|{k}")
+        start = prev_end + (0 if k == 0 else rng.uniform(8, 35) * 60)
+        if start > now:
+            break
+        day = dt.datetime.fromtimestamp(start, UTC).date()
+        w = {s: v for s, v in project_weights("workstation", day).items() if s in PROJECTS and v >= 1}
+        if not w:
+            w = {"dev-hub": 1.0}
+        buf.append(make_session(rng, "workstation", "claude" if rng.random() < 0.75 else "agy",
+                                weighted(rng, w), start, day, pace=2.2))
+    if len(buf) > _LIVE_MAX_KEEP:
+        del buf[:-_LIVE_MAX_KEEP]
+    return buf
 
 
 def all_sessions(now: float, live_seed: int | None) -> list[dict]:
@@ -264,10 +283,7 @@ def all_sessions(now: float, live_seed: int | None) -> list[dict]:
             out.extend(s for s in day_sessions(h, d) if s["start"] <= now)
         d += dt.timedelta(days=1)
     if live_seed is not None:
-        k = 0
-        while (s := live_session(live_seed, k))["start"] <= now:
-            out.append(s)
-            k += 1
+        out.extend(live_sessions_until(live_seed, now))
     return out
 
 
@@ -321,12 +337,14 @@ def repo_status(slug: str, host: str, sessions: list[dict], now: float) -> dict:
     ahead = sum(1 for s in mine for t in s["commits"] if now - 5400 < t <= now) if p["remote"] else None
     active = [s for s in mine if s["start"] <= now <= s["end"] + 3600]
     first_ts = epoch(p["start"], 15.3)
+    branch = "feature/csv-import" if (slug, host) == ("ledger", "laptop") else "main"
+    unmerged = [b for b in p["unmerged"] if b != branch]
     st = {"slug": slug, "path": path, "remote": p["remote"],
-          "branch": "feature/csv-import" if (slug, host) == ("ledger", "laptop") else "main",
+          "branch": branch,
           "dirty": active[-1]["dirty"] if active else 0,
           "first_commit_ts": iso(first_ts),
           "recent": [{"ts": iso(t), "msg": m} for t, m in commits[:8]],
-          "branches": ["main"] + p["unmerged"], "unmerged": p["unmerged"]}
+          "branches": ["main"] + p["unmerged"], "unmerged": unmerged}
     if commits:
         st["last_commit_ts"], st["last_commit_msg"] = iso(commits[0][0]), commits[0][1]
     if p["remote"]:
@@ -370,7 +388,7 @@ SERVER_CONTAINERS = [
 def snapshot(host: str, now: float, sessions: list[dict]) -> dict:
     rng = random.Random(f"snap|{host}|{int(now // 60)}")
     act = min(2, len(busy(sessions, host, now)))
-    snap = {"host": host, "collector_version": "0.2.3", "ts": iso(now), "errors": [], "services": [], "containers": []}
+    snap = {"host": host, "collector_version": "0.2.4", "ts": iso(now), "errors": [], "services": [], "containers": []}
     if host == "workstation":
         uptime = 3 * 86400 + now % (6 * 86400)
         snap["system"] = dict(load1=round(0.6 + 1.8 * act + 2.5 * wave(now, 1700) + rng.random(), 2), cpus=16,
@@ -438,9 +456,15 @@ def wait_for_hub() -> None:
 
 def tick(tokens: dict, now: float, live_seed: int | None, sent: set, first: bool) -> None:
     sessions = all_sessions(now, live_seed)
+    cutoff = now - 2 * 86400
+    recent_ids: set[str] = set()
     batches: dict = {}
     for s in sessions:
+        if not first and s["end"] < cutoff:
+            continue
         for e in events_of(s, now):
+            if s["end"] >= cutoff:
+                recent_ids.add(e["id"])
             if e["id"] not in sent:
                 batches.setdefault((s["host"], s["tool"]), []).append(e)
     total = 0
@@ -449,6 +473,8 @@ def tick(tokens: dict, now: float, live_seed: int | None, sent: set, first: bool
             post(tokens[host], "/api/v1/usage", {"host": host, "tool": tool, "events": evs[i:i + 2000]})
         sent.update(e["id"] for e in evs)
         total += len(evs)
+    # Keep `sent` bounded to recent/active sessions once backfill has succeeded.
+    sent.intersection_update(recent_ids)
     for host in HOSTS:
         if host == "laptop" and not first and not laptop_awake(now, sessions):
             continue  # asleep: the hub shows it as last seen a while ago

@@ -57,7 +57,7 @@ The hub serves plain HTTP. For TLS, put it behind a reverse proxy or reach it ov
    - Pages are rendered with **Lucid** (type-safe HTML). When a Usage filter changes, **htmx** fetches the full page for the new URL and swaps in only `#results` (`hx-select`), so every URL, cached or not, is a complete page. Other pages are plain page loads.
    - No frontend build tooling, bundlers or client-side UI framework. Static assets are `app.css`, `app.js`, `htmx.min.js` and `favicon.svg`.
 2. **Read-Only Browser Surface**:
-   - All browser routes (`/`, `/usage`, `/projects`, `/hosts`, `/pricing`, `/healthz`, `/static`) are unauthenticated GET requests that never write. They are served only to allowed `Host` names (see [Security](#7-security)).
+   - All browser routes (`/`, `/usage`, `/projects`, `/hosts`, `/pricing`, `/static`) are unauthenticated GET requests that never write, served only to allowed `Host` names (see [Security](#7-security)); `/healthz` is also unauthenticated GET and is exempt from the `Host` guard so probes need no `Host` header.
    - Writes happen only through authenticated collector posts to `/api/v1/usage` and `/api/v1/snapshot`.
 3. **Idempotent Ingestion**:
    - Usage events are keyed by `(host, tool, id)`. A re-sent event replaces the stored row (later transcript lines for the same message carry final token counts).
@@ -141,7 +141,7 @@ Costs use API list prices in USD per 1M tokens from `config/pricing.json`.
    - `/sys/class/thermal` or `/sys/class/hwmon` for CPU temperature.
    - `docker ps -a` for all containers with state and health (only when `docker` is enabled in the collector config).
    - Ollama `/api/ps` (loaded models, VRAM, context length) and `/api/tags` (installed models).
-   - HTTP checks for configured `services`.
+   - Health checks for configured `services` (HTTP `url` with optional `accept_4xx`, TCP `tcp`, or systemd unit `systemd`).
    - Fetches the project slugs and paths from `/api/v1/registry` and runs git queries for each project path present on the machine (branch, changed files, ahead/behind upstream, remote, unmerged branches, recent commits by author date).
    - A failure in one section is recorded in the snapshot's `errors` list instead of aborting the run.
 
